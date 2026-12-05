@@ -184,7 +184,7 @@ export class EnemyGunship extends Heli {
       want = _u.set(fp.x + Math.cos(a) * r, 0, fp.z + Math.sin(a) * r);
       yawWant = Math.atan2(-(fp.x - this.pos.x), -(fp.z - this.pos.z));
       alt = Math.max(ground + 26, (foe.vehicle && !foe.vehicle.isGround && !foe.vehicle.onGround ? fp.y : fp.y + 22) + rand(-0.5, 0.5));
-      maxV = d > ai.range * 1.6 ? 62 : 24;
+      maxV = d > ai.range * 1.6 ? (this.chaseSpeed ?? 62) : 24; // (Round 23: a mission may set how fast it closes in: the getaway)
       // (Now and then it switches the way round, harder to hit.)
       ai.flipT = (ai.flipT ?? rand(8, 14)) - dt;
       if (ai.flipT <= 0) {

@@ -48,6 +48,7 @@ import { LIB } from "./content/base.js";
 import { isMissionsWorld } from "./worldtype.js";
 import { UFO_DESIGNS } from "./ufo-models.js";
 import { OVERWORLD, PORTAL_BLOCKS, dimId } from "./dim-registry.js";
+import { withCameraKey } from "./camera-views.js"; // (Round 23)
 
 const ENTER_REACH = 4.5; // blocks from a vehicle's hull
 const MAX_VEHICLES = 12; // parked / wrecked vehicles kept in a world
@@ -111,6 +112,7 @@ export function seatCount(v) {
 const _sq = new THREE.Quaternion();
 const _sy = new THREE.Vector3(0, 1, 0);
 export function passengerSeat(v, seat, out = new THREE.Vector3()) {
+  if (v.passengerSeatWorld) return v.passengerSeatWorld(seat, out); // (Round 23: a car's seat beside the driver)
   v.seatPosition(out);
   const row = Math.ceil(seat / 2);
   const side = seat % 2 ? -1 : 1;
@@ -688,7 +690,7 @@ export class VehicleManager {
     this.releaseAll();
     if (this.audio?.playVehicleEnter) this.audio.playVehicleEnter(v.type);
     if (this.onEnter) this.onEnter(v);
-    this.onMessage?.(`You ride in the ${v.name}: F gets out, F5 the view`);
+    this.onMessage?.(`You ride in the ${v.name}: F gets out, P (or F5) the view`); // (Round 23)
     return true;
   }
 
@@ -1473,7 +1475,7 @@ export class VehicleManager {
       `<div class="vh-health"><div style="width:${(hp * 100).toFixed(0)}%;background:${hp > 0.5 ? "#4fdc8a" : hp > 0.25 ? "#ffc94a" : "#ff4a3a"}"></div></div>` +
       (h.weapon ? `<div class="vh-weapon">${h.weapon}</div>` : "") +
       (h.warning ? `<div class="vh-warning">${h.warning}</div>` : "") +
-      (h.help ? `<div class="vh-help">${this.exitLocked?.() ? h.help.replace(/F (EJECT|get out|exit)/i, "F: no getting out") : h.help}</div>` : "");
+      (h.help ? `<div class="vh-help">${withCameraKey(this.exitLocked?.() ? h.help.replace(/F (EJECT|get out|exit)/i, "F: no getting out") : h.help)}</div>` : ""); // (Round 23: "P / F5")
     // (Written only when it changes: no rebuild of the panel 10 times a second.)
     if (html !== this._hudHtml) this.hudEl.innerHTML = this._hudHtml = html;
   }
@@ -1511,7 +1513,7 @@ export class VehicleManager {
     if (!show) return;
     const info = v.infoPanel();
     const stats = info.stats.map(([k, val]) => `<tr><td>${k}</td><td>${val}</td></tr>`).join("");
-    const controls = info.controls.map(([k, val]) => `<tr><td><kbd>${k}</kbd></td><td>${val}</td></tr>`).join("");
+    const controls = info.controls.map(([k, val]) => `<tr><td><kbd>${withCameraKey(k)}</kbd></td><td>${val}</td></tr>`).join(""); // (Round 23: "P / F5")
     const html = `<h3>${info.title}</h3><h4>Stats</h4><table>${stats}</table><h4>Controls</h4><table>${controls}</table><div class="vi-close">Press I to close</div>`;
     if (html !== this._infoHtml) el.innerHTML = this._infoHtml = html;
   }

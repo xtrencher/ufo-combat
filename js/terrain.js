@@ -12,6 +12,8 @@ import { BIOME, BiomeSource, isSnowy, isOceanBiome } from "./biomes.js";
 import { VillageGrower } from "./village.js";
 import { SiteGrower } from "./sites.js";
 import { StructureGrower } from "./structures.js";
+import { peakAt, peakShape, canyonAt, canyonCut, RockBands, archesNear, archSpan, archTopAt } from "./terrain-v3.js"; // (Round 23: generator 5)
+import { RoadNetwork } from "./roads.js"; // (Round 23: generator 5's roads)
 
 const BASE_HEIGHT = 26;
 const AMPLITUDE = 11; // (Round 9: was 14, gentler hills)
@@ -103,6 +105,30 @@ const V2_CAP_RANGE = 10; // asymptote 124 (as before)
 // Generator 4's snow and bare rock lines wander (by up to ~6 blocks) instead of following one contour.
 const V2_SNOW_LINE = 97;
 const V2_ROCK_LINE = 74;
+
+// (Round 23) Generator 5's land (worldtype.js GEN_TERRAIN_V3, terrain option
+// terrainV3; _baseInfoV3, js/terrain-v3.js). Generator 4's ranges were all
+// alike (one ridge size, one height, one cliff style) and held well under the
+// top of the world. Generator 5's vary from range to range (V3_CHAR_FREQ
+// fields: narrow ridges or broad massifs, low rolling hills or sharp alpine
+// crests, ledges of 5-13 blocks or none), the normal ones a little lower,
+// while rare giant ranges (V3_GIANT_FREQ) lift a whole range far higher
+// and wider, their crests reaching the top of the world, and lone giant
+// peaks (terrain-v3.js) stand alone over the lowlands. Canyon country: a
+// raised plateau of banded rock cut by long canyons (terrain-v3.js
+// canyonAt), which also cut through some of the ranges.
+const V3_CHAR_FREQ = 1 / 2900; // (a range's character changes over a few kilometres)
+const V3_GIANT_FREQ = 1 / 3600;
+const V3_NARROW_FREQ = 1 / 230;
+const V3_BROAD_FREQ = 1 / 470;
+const V3_AMP = 190;
+const V3_CEIL = 123; // a giant range's crests (raw: ~122 after the knee)
+const V3_CAP_START = 118;
+const V3_CAP_RANGE = 6; // asymptote 124
+const V3_ZONE_FREQ = 1 / 3100; // canyon country
+const V3_GORGE_FREQ = 1 / 2300; // the ranges with canyons through them
+const V3_NO_ALPINE = 1000;
+const V3_PEAK_FOOT = 46; // (a lone peak's cone starts from this height at its disc's edge) // (biomes.js: canyon country's plateau keeps its climate's biome)
 
 // The block that tops a land column of biome `biome` at height `h`, and the
 // block just below it. One function for chunk generation and for the distant
@@ -209,6 +235,13 @@ export class TerrainGenerator {
       this.options.terrainV2 = true;
       this._baseInfo = this._baseInfoV2;
     }
+    // (Round 23: generator 5's land, worldtype.js GEN_TERRAIN_V3; its roads in a Missions world)
+    if (opts?.terrainV3) {
+      this.options.terrainV2 = true;
+      this.options.terrainV3 = true;
+      this._baseInfo = this._baseInfoV3;
+    }
+    if (opts?.roads && opts?.terrainV3 && this.options.sites) this.options.roads = true;
     this.noise = new Noise(this.seed);
     this.caveNoise = new Noise((this.seed ^ 0x6a09e667) >>> 0);
     this.biomes = new BiomeSource(this.seed, { vanilla: this.options.vanilla, alpine: !!this.options.terrainV2 });
@@ -217,6 +250,10 @@ export class TerrainGenerator {
     this.villages = new VillageGrower(this);
     // (Round 11) The vanilla terrain's dungeons, mineshafts, temples, strongholds...
     this.structures = this.options.vanilla ? new StructureGrower(this) : null;
+    // (Round 23) Generator 5: banded rock, and the roads between the airports and the villages (js/roads.js).
+    this.bands = this.options.terrainV3 ? new RockBands(this) : null;
+    this.roads = this.options.roads ? new RoadNetwork(this) : null;
+    this._roadsOff = 0; // (while > 0: the land without the roads, roads.js and village.js)
   }
 
   // Height plus the two other large-scale fields the biome map needs
@@ -226,6 +263,13 @@ export class TerrainGenerator {
   _terrainInfo(wx, wz) {
     const info = this._baseInfo(wx, wz);
     info.height = this.sites.adjust(wx, wz, info.height);
+    if (this.options.terrainV3) {
+      // (Round 23) The roads' cuts and embankments (js/roads.js), and the column remembered (_infoOf).
+      if (this.roads && this._roadsOff === 0) info.height = this.roads.adjust(wx, wz, info.height);
+      this._lastX = wx;
+      this._lastZ = wz;
+      this._lastInfo = info;
+    }
     return info;
   }
 
@@ -361,12 +405,184 @@ export class TerrainGenerator {
     return { height: Math.floor(Math.max(3, height)), mountainT, river, flat: flatT };
   }
 
+  // (Round 23) Generator 5's natural terrain (see V3_CHAR_FREQ above): the
+  // older lowlands, coasts, flat country, valleys and rivers; varied ranges,
+  // giant ranges, lone giant peaks, canyon country and canyons. The same
+  // fields as _baseInfo, plus for the chunks and the far terrain: canyon
+  // (the cross-section, or null), canyonA (0-1: how much of it is cut),
+  // canyonRim (the ground before it), band (the column's top is banded
+  // rock), layers (its stone is banded rock), alpine (biomes.js's line).
+  _baseInfoV3(wx, wz) {
+    const n = this.noise;
+    const continent = n.fbm2(wx, wz, 4, 0.5, 2, CONTINENT_FREQ);
+    const detail = n.fbm2(wx, wz, 4, 0.5, 2, 1 / 80);
+    const relief = n.fbm2(wx - 7000, wz + 5000, 3, 0.5, 2, RELIEF_FREQ);
+    const mask = n.fbm2(wx + 500, wz - 500, 3, 0.5, 2, MOUNTAIN_MASK_FREQ);
+    const land = Math.max(0, Math.min(1, (continent + 0.02) / 0.14));
+    // Giant ranges: a rare field that, where it is high, makes the range
+    // there bigger every way: wider (its mask reaches farther), broader
+    // massifs, a higher lift and crests to the top of the world.
+    const giant = smooth01((n.fbm2(wx + 8100, wz - 3300, 2, 0.5, 2, V3_GIANT_FREQ) - 0.17) / 0.13) * land;
+    const lo = MOUNTAIN_MASK_LO - 0.1 * giant;
+    let mountainT = Math.max(0, Math.min(1, (mask - lo) / (MOUNTAIN_MASK_HI - MOUNTAIN_MASK_LO))) * land;
+    const coast = 6 * Math.tanh(continent * 22);
+    const flatT = smooth01((FLAT_LO - relief) / FLAT_SPAN) * land;
+    const ground = BASE_HEIGHT + continent * CONTINENT_AMP + coast + detail * AMPLITUDE * (0.55 + 0.45 * land) * (1 - 0.92 * flatT);
+    let mountains = 0;
+    let slope = 0;
+    // A range's character (continuous fields, no seams): its ridges' width,
+    // its height and sharpness, its cliffs.
+    const cw = Math.max(-1, Math.min(1, n.perlin2(wx * V3_CHAR_FREQ + 11.1, wz * V3_CHAR_FREQ - 7.7) * 1.6));
+    const ch = Math.max(-1, Math.min(1, n.perlin2(wx * V3_CHAR_FREQ - 3.3, wz * V3_CHAR_FREQ + 5.5) * 1.6));
+    const cc = Math.max(-1, Math.min(1, n.perlin2(wx * V3_CHAR_FREQ * 1.4 + 21.1, wz * V3_CHAR_FREQ * 1.4 + 2.2) * 1.6));
+    const alp = smooth01(ch * 0.5 + 0.5); // 0: low, rolling; 1: alpine
+    if (mountainT > 0) {
+      const mt = smooth01(mountainT);
+      const core = smooth01((mask - MOUNTAIN_MASK_HI) / 0.25);
+      const qx = wx + n.perlin2(wx * V2_WARP_FREQ + 5.2, wz * V2_WARP_FREQ + 1.3) * V2_WARP;
+      const qz = wz + n.perlin2(wx * V2_WARP_FREQ - 7.9, wz * V2_WARP_FREQ + 9.4) * V2_WARP;
+      // Narrow ridges or broad massifs (a giant range: between).
+      const broad = smooth01(cw * 0.7 + 0.5) * (1 - 0.75 * giant) + 0.12 * giant;
+      let r = 0;
+      if (broad < 0.98) r += (1 - broad) * n.ridged2(qx + 1000, qz + 1000, 5, V3_NARROW_FREQ);
+      if (broad > 0.02) r += broad * n.ridged2(qx - 2300, qz + 4100, 5, V3_BROAD_FREQ);
+      const vary = 0.8 + 0.2 * Math.max(-1, Math.min(1, n.perlin2(qx * V2_VARY_FREQ - 3.3, qz * V2_VARY_FREQ + 6.6) * 1.4));
+      const ga = Math.max(alp, giant); // (a giant range is alpine)
+      const sharp = 1.15 + 0.6 * alp * (1 - giant) - 0.1 * giant;
+      // The room a range has: a low one's crests stay low, an alpine one's
+      // higher, a giant one's reach the top of the world. (The lift stays
+      // modest: a range's valleys stay low, its relief is its crests'.)
+      const ceil = 98 + 15 * alp + (V3_CEIL - 98 - 15 * alp) * giant;
+      const lift = mt * (V2_LIFT * (0.45 + 0.55 * ga) * (0.6 + 0.4 * core) * (1 - 0.3 * giant) + 9 * giant);
+      const amp = softMin(mountainT * V3_AMP * (0.5 + 0.5 * ga + 0.5 * giant) * (0.7 + 0.3 * core), ceil - ground - lift, 6) * vary;
+      // (a giant range: its crests full height more of their length, still a point at r = 1)
+      const rg = giant > 0 ? r + giant * 0.2 * r * (1 - r) : r;
+      mountains = lift + Math.max(0, amp) * Math.pow(rg, sharp);
+      const r4 = r * r * r * r;
+      if (r4 > 0.2) mountains += mountainT * V2_CRAG * (0.6 + 0.6 * alp) * (r4 - 0.2) * n.perlin2(wx * V2_CRAG_FREQ + 13.7, wz * V2_CRAG_FREQ - 29.1);
+      slope = smooth01((r - 0.2) / 0.2) * (1 - smooth01((r - 0.62) / 0.2));
+    }
+    mountains *= 1 - 0.85 * flatT * flatT;
+    let height = ground + mountains;
+    // Canyon country: a raised plateau (mesas stepped into it), its edge an escarpment of ledges.
+    const zone = smooth01((n.fbm2(wx - 12100, wz + 8700, 3, 0.5, 2, V3_ZONE_FREQ) - 0.2) / 0.05) * smooth01((land - 0.6) / 0.4);
+    if (height > VALLEY_FLOOR + 3 && land > 0) {
+      const vn = n.fbm2(wx + 3000, wz - 6000, 3, 0.5, 2, VALLEY_FREQ);
+      const vBand = 1 - Math.abs(vn);
+      const valleyT = smooth01((vBand - 0.915) / 0.06) * land * (1 - flatT) * (1 - zone) * (1 - 0.6 * giant);
+      if (valleyT > 0) {
+        const floorY = VALLEY_FLOOR + 3 * detail;
+        height = height * (1 - valleyT) + Math.min(height, floorY) * valleyT;
+      }
+    }
+    if (zone > 0) {
+      // (rolling: broad swells, hills, a stepped edge here and there; never a table)
+      let top = 91 + 8 * Math.max(-1, Math.min(1, n.perlin2(wx / 1100 + 6.3, wz / 1100 - 2.9) * 1.5)) + 9 * n.fbm2(wx + 700, wz - 1900, 3, 0.5, 2, 1 / 190) + 4 * detail;
+      const f = top / 6;
+      const i = Math.floor(f);
+      top += ((i + smooth01(f - i)) * 6 - top) * 0.5;
+      const raised = Math.max(height, top);
+      let lift = zone;
+      // (the escarpment: in ledges)
+      if (zone < 1) {
+        const steps = 7;
+        const g = zone * steps;
+        const k = Math.floor(g);
+        lift = (k + smooth01((g - k - 0.25) / 0.5)) / steps;
+      }
+      height += (raised - height) * lift;
+    }
+    // Ledges and cliffs on the flanks (generator 4's), their height and how
+    // much of a range has them from the range's character.
+    if (slope > 0 && mountainT > 0.2) {
+      const c = n.perlin2(wx * V2_CLIFF_FREQ + 40.1, wz * V2_CLIFF_FREQ - 12.7);
+      const k = (0.35 + 0.3 * smooth01(cc)) * slope * smooth01((c + 0.25 - 0.45 * smooth01(cc * 0.5 + 0.5)) / 0.25) * smooth01((mountainT - 0.2) / 0.3);
+      if (k > 0) {
+        const step = 5 + 8 * smooth01(cc * 0.5 + 0.5);
+        const f = height / step;
+        const i = Math.floor(f);
+        let t = f - i;
+        t = t * t * (3 - 2 * t);
+        height += ((i + t) * step - height) * k;
+      }
+    }
+    // A lone giant peak (its mountainT now: the canyons through ranges see it; its height after them).
+    // (on land, and off the giant ranges: a peak rises out of lower country)
+    const landAt = (x, z) => n.fbm2(x, z, 4, 0.5, 2, CONTINENT_FREQ) > 0.05 && n.fbm2(x + 8100, z - 3300, 2, 0.5, 2, V3_GIANT_FREQ) < 0.23;
+    const peak = peakAt(this, wx, wz, landAt);
+    if (peak) {
+      const pt = smooth01((1 - Math.hypot(wx - peak.x, wz - peak.z) / peak.R) * 1.7 - 0.1);
+      if (pt > mountainT) mountainT = pt;
+    }
+    // Canyons: through canyon country and the ranges that have them.
+    const gorge = smooth01((n.fbm2(wx + 15500, wz - 900, 2, 0.5, 2, V3_GORGE_FREQ) + 0.02) / 0.16) * smooth01((mountainT - 0.15) / 0.3) * smooth01((height - 66) / 22); // (where the range is high enough for a deep one)
+    const canyonA = Math.max(zone, gorge) * land;
+    let canyon = null;
+    let band = false;
+    const rim = height;
+    if (canyonA > 0) {
+      canyon = canyonAt(n, wx, wz, {});
+      if (canyon) {
+        const cut = canyonCut(canyon, height);
+        const h2 = height + (cut - height) * canyonA;
+        if (h2 < height) height = h2;
+        band = canyon.wall > 0 && canyonA > 0.4 && height > canyon.edge + 1.5;
+      }
+    }
+    if (peak) {
+      // (its cone from a fixed foot: the same sharp shape on any ground, the
+      // ground's own hills where they stand higher than its flanks)
+      const g = peakShape(n, peak, wx, wz);
+      const cone = V3_PEAK_FOOT + (peak.top - V3_PEAK_FOOT) * g;
+      if (g > 0 && cone > height) {
+        height = cone;
+        if (g > 0.15) band = false;
+      }
+    }
+    // The knee: the peaks approach the top of the world, never cut off.
+    if (height > V3_CAP_START) height = V3_CAP_START + V3_CAP_RANGE * Math.tanh((height - V3_CAP_START) / V3_CAP_RANGE);
+    const riverN = n.fbm2(wx - 2000, wz + 2000, 2, 0.5, 2, RIVER_FREQ);
+    const riverBand = 1 - Math.abs(riverN);
+    let river = false;
+    if (riverBand > 1 - RIVER_WIDTH && continent > -0.02 && mountainT < 0.3) {
+      const k = Math.min(1, (riverBand - (1 - RIVER_WIDTH)) / RIVER_WIDTH) * smooth01((0.3 - mountainT) / 0.12) * (1 - zone);
+      if (k > 0) {
+        river = true;
+        height = height * (1 - k) + (SEA_LEVEL - 3) * k;
+      }
+    }
+    // (a canyon's river: its channel is a river's)
+    if (canyon && canyon.river > 0.5 && canyonA > 0.5 && height < SEA_LEVEL) river = true;
+    const info = { height: Math.floor(Math.max(3, height)), mountainT, river, flat: flatT };
+    info.canyon = canyon;
+    info.canyonA = canyonA;
+    info.canyonRim = rim;
+    info.band = band;
+    info.layers = band || (zone > 0.35 && height > SEA_LEVEL + 4) || (canyon !== null && canyon.wall > 0 && canyonA > 0.3);
+    info.alpine = zone > 0.3 ? V3_NO_ALPINE : undefined;
+    info.giant = giant; // (0-1: a giant range; the tests and the map)
+    info.zone = zone; // (0-1: canyon country)
+    return info;
+  }
+
+  // (Round 23) The last column's _terrainInfo (generator 5): surface() asks
+  // for the column biomeAt has just looked at (the far terrain, landTop).
+  _infoOf(wx, wz) {
+    if (this._lastX === wx && this._lastZ === wz && this._lastInfo) return this._lastInfo;
+    return this._terrainInfo(wx, wz);
+  }
+
   // (Round 22) The top and the block under it of a land column (surfaceBlocks
   // with generator 4's wandering snow and bare rock lines; the older
   // generators' fixed ones). Chunk generation and the far terrain both ask it.
   // Generator 4's mountains below the bare rock are grassy too, except in
   // the cold climate (the older ones are snowy all the way down).
   surface(biome, h, wx, wz) {
+    // (Round 23) Generator 5: a canyon's walls are banded rock.
+    if (this.options.terrainV3 && h > SEA_LEVEL + 1 && this._infoOf(wx, wz).band) {
+      const c = this.bands.column(wx, wz);
+      return { top: c.table[(h + c.off) & 255], sub: c.table[(h - 1 + c.off) & 255] };
+    }
     if (!this.options.terrainV2 || biome !== BIOME.MOUNTAINS) return surfaceBlocks(biome, h, this.options.vanilla);
     const wobble = h <= V2_ROCK_LINE - 10 ? 0 : this.noise.perlin2(wx * 0.017 - 61.3, wz * 0.017 + 23.9) * 7 + (hash2(this.seed ^ 0x5a0e, wx, wz) - 0.5) * 2;
     if (h <= V2_ROCK_LINE + wobble && !this.biomes.coldAt(wx, wz)) return surfaceBlocks(BIOME.PLAINS, h, this.options.vanilla);
@@ -381,7 +597,7 @@ export class TerrainGenerator {
   // heightAt): used by tree placement and by the game for the F3 debug overlay.
   biomeAt(wx, wz) {
     const info = this._terrainInfo(wx, wz);
-    return this.biomes.biomeAt(wx, wz, info.height, info.mountainT, info.river, info.flat);
+    return this.biomes.biomeAt(wx, wz, info.height, info.mountainT, info.river, info.flat, info.alpine);
   }
 
   // (Round 12) The top block of the land at (wx, wz), its ground at height h
@@ -517,12 +733,14 @@ export class TerrainGenerator {
     const H = new Int16Array((S + 2) * (S + 2));
     const hAt = (lx, lz) => H[(lz + 1) * (S + 2) + (lx + 1)];
     const Biome = new Uint8Array(S * S);
+    const v3 = this.options.terrainV3 ? new Array(S * S) : null; // (Round 23: generator 5's columns' info)
     for (let lz = -1; lz <= S; lz++) {
       for (let lx = -1; lx <= S; lx++) {
         const info = this._terrainInfo(baseX + lx, baseZ + lz);
         H[(lz + 1) * (S + 2) + (lx + 1)] = info.height;
         if (lx >= 0 && lx < S && lz >= 0 && lz < S) {
-          Biome[lz * S + lx] = this.biomes.biomeAt(baseX + lx, baseZ + lz, info.height, info.mountainT, info.river, info.flat);
+          Biome[lz * S + lx] = this.biomes.biomeAt(baseX + lx, baseZ + lz, info.height, info.mountainT, info.river, info.flat, info.alpine);
+          if (v3) v3[lz * S + lx] = info;
         }
       }
     }
@@ -534,6 +752,12 @@ export class TerrainGenerator {
         const biome = biomeAt(lx, lz);
         const isBeach = h <= SEA_LEVEL + 1;
         const top = Math.min(WORLD_HEIGHT - 1, Math.max(h, SEA_LEVEL));
+        if (v3) {
+          // (Round 23) surface() reads this column's info (_infoOf)
+          this._lastX = baseX + lx;
+          this._lastZ = baseZ + lz;
+          this._lastInfo = v3[lz * S + lx];
+        }
         const { top: topId, sub: subId } = this.surface(biome, h, baseX + lx, baseZ + lz);
         for (let y = 0; y <= top; y++) {
           let id;
@@ -542,6 +766,12 @@ export class TerrainGenerator {
           else if (y > h - 4) id = subId;
           else id = BLOCK.STONE;
           blocks[idx(lx, y, lz)] = id;
+        }
+        // (Round 23) Generator 5: canyon walls and canyon country's cliffs in banded rock.
+        if (v3 && v3[lz * S + lx].layers) {
+          const c = this.bands.column(baseX + lx, baseZ + lz);
+          const yTop = v3[lz * S + lx].band ? h : h - 4;
+          for (let y = Math.max(2, SEA_LEVEL - 10); y <= yTop; y++) blocks[idx(lx, y, lz)] = c.table[(y + c.off) & 255];
         }
         // Swamps get scattered shallow puddles sunk into the ground: the
         // water replaces the top block (it used to sit on top of it, a lone
@@ -565,6 +795,7 @@ export class TerrainGenerator {
     }
 
     this._carveCaves(blocks, baseX, baseZ, hAt);
+    if (v3) this._v3Features(blocks, baseX, baseZ, hAt, v3); // (Round 23: rock arches, alcoves under the canyon walls)
     if (this.options.vanilla) {
       // (Round 11) A Survival world: vanilla's ores, its lakes and frozen
       // waters, and no alien crystals.
@@ -653,6 +884,46 @@ export class TerrainGenerator {
     this.villages.placeInChunk(blocks, chunk.cx, chunk.cz);
     // Airports and cities: levelled pads with runways, hangars, streets, towers.
     this.sites.placeInChunk(blocks, chunk.cx, chunk.cz, hAt); // (the heights computed above, not again)
+    // (Round 23) Generator 5's roads: asphalt, bridges, tunnels (js/roads.js).
+    if (this.roads) this.roads.placeInChunk(blocks, chunk.cx, chunk.cz, hAt);
+  }
+
+  // (Round 23) Generator 5's canyons in three dimensions: rock arches high
+  // over some of them (terrain-v3.js archOfCell: their openings 44 blocks or
+  // more over the floor, so a jet fits under), and alcoves undercut at the
+  // foot of the walls in patches (an overhang over the floor).
+  _v3Features(blocks, baseX, baseZ, hAt, infos) {
+    const S = CHUNK_SIZE;
+    const idx = (x, y, z) => (y * S + z) * S + x;
+    let any = false;
+    for (let i = 0; i < S * S; i++) if (infos[i].canyon && infos[i].canyonA > 0.3) any = true;
+    if (!any) return;
+    const arches = archesNear(this, baseX, baseZ, baseX + S, baseZ + S);
+    const n = this.noise;
+    for (let lz = 0; lz < S; lz++) {
+      for (let lx = 0; lx < S; lx++) {
+        const wx = baseX + lx;
+        const wz = baseZ + lz;
+        const info = infos[lz * S + lx];
+        const h = hAt(lx, lz);
+        for (const a of arches) {
+          const sp = archSpan(a, wx, wz);
+          if (!sp) continue;
+          const c = this.bands.column(wx, wz);
+          for (let y = Math.max(h + 1, sp[0]); y <= Math.min(WORLD_HEIGHT - 2, sp[1]); y++) blocks[idx(lx, y, lz)] = c.table[(y + c.off) & 255];
+        }
+        // Alcoves: the wall's lowest ledge cut back 2-6 blocks under an overhang.
+        const cy = info.canyon;
+        if (!cy || info.canyonA < 0.8 || cy.t < 0 || cy.t > 0.12) continue;
+        const p = n.perlin2(wx * 0.021 + 7.3, wz * 0.021 - 3.9);
+        if (p < 0.12) continue;
+        const floor = Math.round(cy.edge) + 1;
+        const tall = 5 + Math.round((p - 0.12) * 18);
+        // (under 4 or more blocks of rock a roof is left: the overhang; the lower lip in front of it goes)
+        const yTop = h >= floor + tall + 4 ? floor + tall - 1 : h;
+        for (let y = Math.max(floor, SEA_LEVEL + 1); y <= yTop; y++) blocks[idx(lx, y, lz)] = BLOCK.AIR;
+      }
+    }
   }
 
   // ---------- (Round 11) A Survival world's terrain ----------

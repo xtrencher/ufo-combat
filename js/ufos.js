@@ -55,6 +55,7 @@ import { effectsQuality } from "./effects.js";
 import { LAYER_FX } from "./layers.js";
 import { DashTrail } from "./dash-trail.js";
 import { Mischief, GRACE_KEEP } from "./ufo-mischief.js";
+import { crewRace } from "./alien-races.js"; // (Round 23: the new alien races among the crews)
 
 export const UFO_ACTIVITY_LEVELS = [0, 0.1, 0.25, 0.5, 1, 2, 4, 8, 16];
 export const UFO_ACTIVITY_NAMES = ["Off", "Very rare", "Rare", "Occasional", "Normal", "Frequent", "Busy skies", "Invasion", "UFO APOCALYPSE"];
@@ -2547,7 +2548,7 @@ export class UfoManager {
     const red = 0.05 + sizeIdx * 0.06;
     const gray = 0.22 + sizeIdx * 0.03;
     const blue = 0.1 + sizeIdx * 0.02;
-    return r < red ? "alien_red" : r < red + gray ? "alien_gray" : r < red + gray + blue ? "alien_blue" : "alien";
+    return crewRace(r < red ? "alien_red" : r < red + gray ? "alien_gray" : r < red + gray + blue ? "alien_blue" : "alien", sizeIdx); // (Round 23)
   }
 
   // ---------- Drawing ----------

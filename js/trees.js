@@ -167,6 +167,8 @@ export class TreeGrower {
     if (r >= MAX_DENSITY && !this.terrain.biomes.hotWet(wx, wz)) return null;
     // No trees on airports and in cities (or leaning over them).
     if (this.terrain.sites.covers(wx, wz, 8)) return null;
+    // (Round 23) Nor on or leaning over a road (generator 5).
+    if (this.terrain.roads?.covers(wx, wz, 6)) return null;
     // Nor on a village's pad (it clears only so high above its ground: the
     // crown of a tree rooted on higher ground there was left floating).
     // (Round 12) A Survival world's village keeps its trees but off its

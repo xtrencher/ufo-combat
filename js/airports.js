@@ -28,8 +28,12 @@ const AC130_STAND = [34, 26]; // (Round 22: the AC-130's 32.5-block wing)
 // first slot keeps a Raptor or a Falcon): the apron's mix, and the
 // hangars' (the smaller ones: the Su-57 is too long, the A-10 and the F-14
 // too wide for the doors).
-const APRON_MIX = ["f22", "f16", "f35", "f14", "a10", "su57", "f16", "f22", "p51", "f35", "a10", "f14"];
-const HANGAR_MIX = ["f22", "f16", "f35", "f22", "f16", "p51"];
+// (Round 23: more of the others, every type about as often: an airport's rows
+// look like an air force's, not a Raptor squadron's with a few guests.)
+// (The apron's first slot is a Raptor or a Falcon and the hangars hold the
+// small ones: the rest of the apron is mostly the wide ones.)
+const APRON_MIX = ["f14", "a10", "su57", "f14", "a10", "su57", "f35", "p51", "f16", "f22"];
+const HANGAR_MIX = ["f22", "f16", "f35", "p51", "f35", "p51"];
 function slotHash(seed, key) {
   let h = (seed ^ 0x9e3779b9) >>> 0;
   for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 2246822519) >>> 0;
@@ -117,7 +121,9 @@ export class AirportManager {
     // take the ones the apron has no room for. The same total as before.
     const total = this.fighterCount(s);
     const inHangars = slots.hangars || [];
-    const n = Math.min(slots.fighters.length, total - Math.min(inHangars.length, total - 1));
+    // (Round 23: about half in the hangars, not all but one: the apron's rows
+    // show the mix of types, the hangars hold only the small ones.)
+    const n = Math.min(slots.fighters.length, total - Math.min(inHangars.length, total - 1, Math.floor(total / 2)));
     const nh = Math.min(inHangars.length, total - n);
     const have = new Set(jets.map((j) => j.parkKey));
     const put = (slot, jetType, span, len, checked = false) => {
@@ -147,7 +153,7 @@ export class AirportManager {
       const spot = this._sr71Spot(s, jets);
       if (spot) put(spot, "sr71", 16, 30, true);
     }
-    // (Round 22) About one big airport in three keeps an AC-130 gunship on a stand.
+    // (Round 22) Some airports keep an AC-130 gunship on a stand (hasAC130).
     if (JET_TYPES.ac130 && this.hasAC130(s) && !have.has(`${s.id}#c`) && !this.taken.has(`${s.id}#c`)) {
       const spot = this._standFor(s, `${s.id}#c`, AC130_STAND, jets);
       if (spot) put(spot, "ac130", AC130_STAND[0], AC130_STAND[1], true);
@@ -155,8 +161,10 @@ export class AirportManager {
   }
 
   // (Round 22) Whether airport s keeps an AC-130 (fixed per airport).
+  // (Round 23: two big airports in three, a smaller one in four, where a stand fits.)
   hasAC130(s) {
-    return !!s.big && slotHash(s.seed, "ac130") % 3 === 0;
+    const h = slotHash(s.seed, "ac130");
+    return s.big ? h % 3 !== 1 : h % 4 === 0;
   }
 
   // (Round 22) A stand beside the taxiway for a big aircraft (see _sr71Spot).

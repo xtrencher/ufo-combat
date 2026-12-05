@@ -14,6 +14,8 @@ import { itemModel } from "./models.js";
 import { itemInfo } from "./items.js";
 import { createEntityMaterial, bindEntityLight } from "./shaders.js";
 import { SHIELD } from "./content/ids.js";
+import { skinKind } from "./player-skins.js"; // (Round 23)
+import { motionPose } from "./avatar-poses.js"; // (Round 23)
 
 const PX = 1 / 16;
 let flashTex = null;
@@ -83,8 +85,10 @@ function armorColor(id) {
 const HURT_RED = new THREE.Color();
 
 export class PlayerAvatar {
-  constructor(scene, atlas) {
-    this.model = createMobModel("player");
+  constructor(scene, atlas, skin = "default") {
+    this.kind = skinKind(skin); // (Round 23: the skin's model, js/player-skins.js)
+    this.skin = skin;
+    this.model = createMobModel(this.kind);
     this.root = this.model.root;
     this.root.visible = false;
     scene.add(this.root);
@@ -123,6 +127,37 @@ export class PlayerAvatar {
     this._armorMeshes = [];
     this._eat = 0;
     this._lit = { sky: 15, block: 0, flash: null };
+  }
+
+  // (Round 23) Another skin (js/skin-list.js id): a new model in the old
+  // one's place, the hands' sockets (the items in them), the armor and the
+  // pose carried over.
+  setSkin(id) {
+    const kind = skinKind(id);
+    this.skin = id;
+    if (kind === this.kind) return;
+    this.kind = kind;
+    const old = this.root;
+    const model = createMobModel(kind);
+    const root = model.root;
+    root.position.copy(old.position);
+    root.rotation.copy(old.rotation);
+    root.scale.copy(old.scale);
+    root.visible = old.visible;
+    model.tilt.rotation.copy(this.model.tilt.rotation);
+    bindEntityLight(root, () => this.light);
+    model.parts.armR.add(this.socket);
+    model.parts.armL.add(this.socketL);
+    if (old.parent) {
+      old.parent.add(root);
+      old.parent.remove(old);
+    }
+    this.model = model;
+    this.root = root;
+    // (The armor is put on the new parts at the next update.)
+    for (const m of this._armorMeshes) m.parent?.remove(m);
+    this._armorMeshes.length = 0;
+    this._armorSig = "-";
   }
 
   // (Round 12) The armor worn (a list of four stacks or nulls: head, chest,
@@ -286,7 +321,7 @@ export class PlayerAvatar {
       kick: this._kick * this._kick,
       draw: bowDraw,
       walkPhase: player.walkPhase,
-      walk: this._walk,
+      walk: this._walk * (player.sprinting && !player.sneaking ? 1.3 : 1), // (Round 23: a sprint's longer stride)
       headPitch: player.pitch,
       headYaw: diff,
       swing,
@@ -294,6 +329,7 @@ export class PlayerAvatar {
       aim,
     });
     this._pose(dt, player, aim, eating && !dying, dying);
+    motionPose(this, player, dt, dying, !!aim); // (Round 23: sprinting, swimming, flying, falling)
   }
 
   // (Round 12) Vanilla's poses on top of the model's own animation: arms

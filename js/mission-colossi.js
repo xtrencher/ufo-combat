@@ -43,6 +43,7 @@ export function colossusMission(d) {
   const C = d.colossi;
   const m = d.mission;
   if (!C || !m) return;
+  if (m.id === "worm") return wormMission(d); // (Round 23)
   const st = d.state;
   const p = d._anyone().position;
   const variant = m.variant ?? 0;
@@ -155,8 +156,70 @@ function colossusEvent(d, what, c) {
   }
 }
 
+// ---------- (Round 23) The Worm ----------
+// A giant worm (js/worm.js) comes for the players from 600 blocks out (380:
+// variant 2); a jet is called in (the catalog's), a tank set out by the
+// player. The marker follows its head; the boss bar its health and parts.
+function wormMission(d) {
+  const W = d.worms;
+  const m = d.mission;
+  const st = d.state;
+  if (!W) return;
+  const p = d._anyone().position;
+  const variant = m.variant ?? 0;
+  // (Gone while the mission runs, a trip to another dimension: back it comes.)
+  if (st.wormInit && st.worm && !W.list.includes(st.worm) && !st.worm.downed) {
+    const at = spotFrom(d, p, 600);
+    st.worm = W.spawn({ x: at.x, z: at.z, yaw: Math.atan2(p.x - at.x, p.z - at.z), hpScale: st.worm.maxHp / 9000, firstBreach: 6 });
+  }
+  if (!st.wormInit) {
+    st.wormInit = true;
+    const hpScale = (d.ufos?.groupHealth ?? 1) * (variant === 3 ? 1.25 : 1);
+    const at = spotFrom(d, p, variant === 2 ? 380 : 600);
+    st.worm = W.spawn({ x: at.x, z: at.z, yaw: Math.atan2(p.x - at.x, p.z - at.z), hpScale, firstBreach: 6 });
+    W.speedScale = variant === 1 ? 1.25 : 1;
+    W.onEvent = (what, w) => {
+      if (what === "swallow") d.toast?.("The Worm swallowed someone! Shoot its throat!", 2.5);
+    };
+    d.toast?.("Something enormous is swimming under the ground toward you (marked). A jet is called in, and a tank is here: kill the Worm. Watch the ground!", 7);
+  }
+  // A tank for the group (kept while the mission lasts).
+  try {
+    if (d._war) d._giveTanks(new THREE.Vector3(p.x + 20, 0, p.z + 20), st.worm?.head || p, "mbt", "mine");
+  } catch {}
+  const w = st.worm;
+  if (w && w.alive) {
+    w.marker ||= { pos: w.head };
+    d._setTarget(w.marker, "The Worm");
+    d.bossInfo = wormBoss(w);
+    const dist = Math.round(Math.hypot(w.head.x - p.x, w.head.z - p.z));
+    st.note = w.above ? "IT IS OUT: shoot the throat and the vents!" : `It is under the ground, ${dist} blocks away.`;
+  } else {
+    d.bossInfo = null;
+    st.note = "";
+  }
+}
+
+function wormBoss(w) {
+  const vents = w.vents.filter((v) => v.state !== "gone").length;
+  let note = `VENTS ${vents}/6 · THROAT ${w.throat.state === "gone" ? "DESTROYED" : w.mouth > 0.35 ? "OPEN" : "SHUT"}`;
+  if (w.phase === "stunned") note = `STUNNED: DOUBLE DAMAGE! · ${note}`;
+  else if (w.phase === "rise") note = `IT IS COMING UP! · ${note}`;
+  else if (!w.above) note = `UNDERGROUND · ${note}`;
+  if (w.level === 3) note += " · ENRAGED";
+  else if (w.level === 2) note += " · REARS AND SPITS";
+  return { name: "THE WORM", health: Math.max(0, Math.min(1, w.hp / w.maxHp)), shield: false, pylons: 0, downT: 0, final: w.level === 3, note };
+}
+
 // The mission is over (any way): the ones still standing go.
 export function colossusCleanup(d) {
+  // (Round 23) The Worm's: it goes deep and away.
+  const W = d.worms;
+  if (W && d.state?.worm && W.list.includes(d.state.worm)) W.dismiss(d.state.worm);
+  if (W) {
+    W.onEvent = null;
+    W.speedScale = 1;
+  }
   const C = d.colossi;
   if (!C) return;
   for (const c of d.state.col || []) if (C.list.includes(c)) C.dismiss(c);

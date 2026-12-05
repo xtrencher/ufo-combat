@@ -53,6 +53,8 @@
 import * as THREE from "three";
 import { colossusMaterials, makeLimb, placeLimb, makeBall, setLod, solveKnee, lumpyGeometry, spikeGeometry, plateGeometry, ribGeometry, parasiteGeometry, ballGeometry, seeded, HIDE_COLORS } from "./colossus-models.js";
 import { ColossusAudio } from "./colossus-audio.js";
+import { ColossusHazards } from "./colossus-attacks.js"; // (Round 23: warnings, shockwaves, acid pools)
+import { spawnAlien } from "./alien-races.js"; // (Round 23: the minions)
 
 const V = () => new THREE.Vector3();
 const UPV = new THREE.Vector3(0, 1, 0);
@@ -97,6 +99,43 @@ const A_BEAM = 3;
 const A_ROAR = 4;
 const A_LASH = 5;
 const A_OPEN = 6;
+// (Round 23) The new attacks: each telegraphed (a warning on the ground, a
+// wind-up), each hurting a lot. See js/colossus-attacks.js.
+const A_STOMP = 7; // the Strider lifts a leg high over a target on the ground and drives it down: a shockwave
+const A_GRAB = 8; // the Watcher snatches an aircraft and crushes it (shoot the wrist to break free)
+const A_SLAM = 9; // the Watcher's two fists into the ground: a shockwave
+const A_RAIN = 10; // the Strider's sac swells, then rains acid on an area (pools)
+const A_SPIT = 11; // the Hive Mother spits acid on a target on the ground (pools)
+const A_POUND = 12; // the Hive Mother rears up and crashes down: a shockwave
+const A_BROOD = 13; // minions dropped (skitterers: js/alien-races.js)
+// How long each lasts (the host's; a guest's copy from the same table).
+const ATK_DUR = { [A_SWAT]: 1.9, [A_CHARGE]: 2.6, [A_BEAM]: 2.8, [A_ROAR]: 2.4, [A_LASH]: 1.35, [A_OPEN]: 1.2, [A_STOMP]: 2.9, [A_GRAB]: 4.6, [A_SLAM]: 3.2, [A_RAIN]: 2.6, [A_SPIT]: 1.7, [A_POUND]: 2.6, [A_BROOD]: 1.6 };
+// (Round 23) The damage (half-hearts on foot: the player has 20; a ground
+// vehicle takes GROUND_VEHICLE_MUL of the shockwaves and pools; aircraft in
+// their own health). Round 21's numbers in the comments.
+export const COLOSSUS_DAMAGE = {
+  stompDirect: 30, // the foot itself (an aimed stomp); a plain footfall 20 (28 enraged), as before
+  stompWave: 7, // its shockwave (half at the edge; jump it)
+  lash: 60, // the tendrils (was 40; enraged 75, was 55)
+  lashRage: 75,
+  globAir: 24, // an acid glob's direct hit on an aircraft (was 16)
+  flak: 9, // a glob bursting by one (was 6)
+  globFoot: 8,
+  splash: 5, // a glob landing by a player on foot
+  poolDps: 4, // standing in acid (per second)
+  swat: 90, // the Watcher's swat (was 65; enraged 110, was 85)
+  swatRage: 110,
+  grabDps: 30, // held in its fist (per second, up to 3 s)
+  throw: 25, // thrown away at the end
+  beam: 55, // the eye beam per second (was 48; enraged 70, was 60). It also follows its target now (a Round 21 bug: it followed where you had been)
+  beamRage: 70,
+  slamDirect: 26,
+  slamWave: 8,
+  poundDirect: 24,
+  poundWave: 7,
+  minionCap: 6, // minions alive per colossus at most
+};
+const D = COLOSSUS_DAMAGE;
 const PHASES = ["walk", "stagger", "falling", "fallen", "rising", "dying", "dead", "leave", "blind"];
 
 let nextId = 1;
@@ -226,7 +265,7 @@ class Colossus {
     this.caps = []; // the hide: capsules { a, b, r }
     this.balls = []; // and spheres { c, r }
     this.atk = { code: A_NONE, t: 0, dur: 0, side: 0, aim: V(), n: 0, hit: false, target: null };
-    this.cool = { roar: 8, beam: 5, launch: 3, glob: 2, swat: 1, lash: 1, tangle: 0 };
+    this.cool = { roar: 8, beam: 5, launch: 3, glob: 2, swat: 1, lash: 1, tangle: 0, stomp: 2, rain: 4, brood: 6, grab: 3, slam: 3, spit: 2, pound: 4 }; // (Round 23: the new attacks' too)
     this.vulnT = 0; // a stumble: the weak points take more
     this.bodyPos = V();
     this.fwd = V();
@@ -305,6 +344,7 @@ class Colossus {
     const swinging = [0, 0];
     for (const l of this.legs) if (l.swing >= 0) swinging[l.group]++;
     for (const l of this.legs) {
+      if (l.stomp) continue; // (Round 23: raised for a stomp: the attack moves it)
       const spread = this.phase === "fallen" || this.phase === "falling" || this.phase === "dying" || this.phase === "dead" ? 1.25 : 1;
       this.ground(l.home, l.hx * spread, l.hz * spread);
       if (moving) {
@@ -681,6 +721,31 @@ class Colossus {
     this.atk.target = null;
   }
 
+  // (Round 23) Legs raised by an attack that is over (or never came, online)
+  // come down again: a step from where they are.
+  _dropRaised() {
+    for (const l of this.legs) {
+      if (!l.stomp || (this.atk.code === l.stompCode && this.atk.n === l.stompN)) continue;
+      l.stomp = false;
+      l.swing = 0;
+      l.from.copy(l.foot);
+      l.to.copy(l.home);
+    }
+  }
+
+  // (Round 23) Host: an attack's aim follows its target (at most `rate`
+  // blocks a second, horizontally), led by `lead` seconds of its motion.
+  _track(a, dt, rate, lead = 0, ground = true) {
+    const t = a.target;
+    if (!t?.pos) return;
+    _e.copy(t.pos).addScaledVector(t.vel || _d.set(0, 0, 0), lead);
+    if (ground) _e.y = this.mgr.groundAt(_e.x, _e.z);
+    _d.subVectors(_e, a.aim);
+    const L = _d.length();
+    if (L > rate * dt) _d.multiplyScalar((rate * dt) / L);
+    a.aim.add(_d);
+  }
+
   dispose() {
     this.mgr.scene.remove(this.group);
     for (const p of [...this.weak, ...this.plates, this.hide]) p.state = "gone";
@@ -829,27 +894,122 @@ class Strider extends Colossus {
       this.startAttack(A_LASH, 1.35, 0, near.pos, near);
       return;
     }
-    // Acid globs from the sac at aircraft in range.
+    // (Round 23) On the ground: a STOMP (a leg lifted high over the target,
+    // a red ring under it, then driven down: a shockwave), ACID RAIN on it
+    // (the sac swells first), and enraged a brood of skitterers dropped.
+    const gt = m.nearestTarget(this.root, 200, false);
+    if (gt && (this.cool.stomp ?? 0) <= 0) {
+      const leg = this._stompLeg(gt.pos);
+      if (leg) {
+        this.cool.stomp = this.enraged ? 3.4 : 5.2;
+        this.startAttack(A_STOMP, ATK_DUR[A_STOMP], leg.i, _a.set(gt.pos.x, m.groundAt(gt.pos.x, gt.pos.z), gt.pos.z), gt);
+        return;
+      }
+    }
+    const rt = m.nearestTarget(this.sacPos, 480, false);
+    if (rt && (this.cool.rain ?? 0) <= 0) {
+      this.cool.rain = this.enraged ? 7 : 10;
+      this.startAttack(A_RAIN, ATK_DUR[A_RAIN], 0, _a.set(rt.pos.x, m.groundAt(rt.pos.x, rt.pos.z), rt.pos.z), rt);
+      return;
+    }
+    if (this.enraged && (this.cool.brood ?? 0) <= 0 && m.nearestTarget(this.root, 500, false)) {
+      this.cool.brood = 16;
+      this.startAttack(A_BROOD, ATK_DUR[A_BROOD], 0, this.sacPos, null);
+      return;
+    }
+    // Acid globs from the sac at aircraft in range. (Round 23: four, tighter,
+    // more often: was three every 3.4 s, scattered 30 wide.)
     const t = m.nearestTarget(this.sacPos, 750, true);
     if (t && (this.cool.glob ?? 0) <= 0) {
-      this.cool.glob = this.enraged ? 2.2 : 3.4;
-      m.spitGlobs(this, this.sacPos, t, this.enraged ? 5 : 3, 175);
+      this.cool.glob = this.enraged ? 2 : 2.8;
+      m.spitGlobs(this, this.sacPos, t, this.enraged ? 5 : 3, 190, 18);
     }
   }
 
-  animAttack(dt) {
+  // (Round 23) The leg to stomp with: a live, planted one whose hip can reach p.
+  _stompLeg(p) {
+    let best = null;
+    let bd = 205;
+    for (const l of this.legs) {
+      if (l.dead || l.swing >= 0 || l.stomp) continue;
+      const d = Math.hypot(l.foot.x - p.x, l.foot.z - p.z);
+      if (Math.hypot(l.hip.x - p.x, l.hip.z - p.z) < 205 && d < bd) {
+        bd = d;
+        best = l;
+      }
+    }
+    return best;
+  }
+
+  animAttack(dt, host) {
     const a = this.atk;
+    this._dropRaised();
     if (a.code === A_NONE) return;
     a.t += dt;
+    const m = this.mgr;
+    if (a.code === A_STOMP) {
+      // (Round 23) The stomp: the leg up (1.2 s) high over the target, it
+      // follows the target till 1.55 s, holds (trembling) till 2.0 s, then
+      // comes down (0.22 s). The ring on the ground the whole time.
+      const l = this.legs[a.side];
+      if (!l || l.dead) return;
+      if (!l.stomp) {
+        l.stomp = true;
+        l.stompCode = A_STOMP;
+        l.stompN = a.n;
+        l.swing = -1;
+        (l.sFrom ||= V()).copy(l.foot);
+        if (!this.puppet && !this._stompSaid) {
+          this._stompSaid = true;
+          m.say("THE STRIDER LIFTS A LEG OVER YOU: get out of the red ring, and jump its shockwave!", 3.5);
+        }
+      }
+      if (host && a.t < 1.55) this._track(a, dt, this.enraged ? 34 : 26, 0.15);
+      const top = _b.copy(a.aim).addScaledVector(UPV, 80);
+      if (a.t < 1.2) l.foot.lerpVectors(l.sFrom, top, ease(a.t / 1.2));
+      else if (a.t < 2.0) l.foot.copy(top).add(_c.set(Math.sin(this.t * 31) * 0.9, Math.sin(this.t * 23) * 0.7, Math.cos(this.t * 29) * 0.9));
+      else if (a.t < 2.22) {
+        const u = (a.t - 2.0) / 0.22;
+        l.foot.lerpVectors(top, a.aim, u * u);
+      } else l.foot.copy(a.aim);
+      if (a.t < 2.22) m.hz.warn(`s${this.id}`, a.aim, 14, clamp(a.t / 2.1, 0, 1));
+      if (!a.hit && a.t >= 2.22) {
+        a.hit = true;
+        m.impact(this, a.aim, 13, D.stompDirect, 110, D.stompWave, 60);
+      }
+      return;
+    }
+    if (a.code === A_RAIN) {
+      // (Round 23) The sac swells (1.4 s; the ring where it will rain), then
+      // spits a fountain of acid that lands round the target: pools.
+      if (host && a.t < 1.3) this._track(a, dt, 30, 0.6);
+      this.sacSwell = clamp(a.t / 1.4, 0, 1);
+      m.hz.warn(`r${this.id}`, a.aim, 24, clamp(a.t / 2.4, 0, 1));
+      if (!a.hit && a.t >= 1.4) {
+        a.hit = true;
+        if (host) m.rainGlobs(this, this.sacPos, a.aim, this.enraged ? 10 : 7, 22, 1.1);
+      }
+      return;
+    }
+    if (a.code === A_BROOD) {
+      // (Round 23) The sac heaves and drops a brood of skitterers.
+      this.sacSwell = Math.sin(clamp(a.t / 1.0, 0, 1) * Math.PI * 0.5);
+      if (!a.hit && a.t >= 1.0) {
+        a.hit = true;
+        m.burst(this.sacPos, true);
+        if (host) m.minions(this, _b.set(this.sacPos.x, m.groundAt(this.sacPos.x, this.sacPos.z), this.sacPos.z), this.enraged ? 4 : 3);
+      }
+      return;
+    }
     if (a.code === A_LASH) {
       // Wind-up 0.9 s, then the strike: a hit when an aircraft is by a tendril's tip.
       if (!a.hit && a.t > 0.9 && a.t < 1.3) {
         for (const tn of this.tendrils) {
           const tip = tn.pts[tn.pts.length - 1];
           const lt = this.mgr.localTarget();
-          if (lt && lt.air && segDist(lt.pos, tn.pts[3], tip) < 13) {
+          if (lt && lt.air && segDist(lt.pos, tn.pts[3], tip) < 15) {
             a.hit = true;
-            this.mgr.hurtLocal(lt, this.enraged ? 55 : 40, "colossus", _a.subVectors(lt.pos, this.bodyPos).normalize().multiplyScalar(40));
+            this.mgr.hurtLocal(lt, this.enraged ? D.lashRage : D.lash, "colossus", _a.subVectors(lt.pos, this.bodyPos).normalize().multiplyScalar(40));
             this.mgr.say("Lashed by a tendril!", 2, true);
             break;
           }
@@ -869,10 +1029,22 @@ class Strider extends Colossus {
       tz += l.hz;
     }
     const stag = this.phase === "stagger" ? Math.sin(this.phaseT * 3.1) * 0.12 : 0;
+    // (Round 23) A raised leg: the body leans away from it, and sinks as it
+    // gathers itself, then rises as the foot comes down.
+    let crouch = 0;
+    const at = this.atk;
+    if (at.code === A_STOMP) {
+      const l = this.legs[at.side];
+      if (l) {
+        tx -= l.hx * 0.45;
+        tz -= l.hz * 0.45;
+      }
+      crouch = at.t < 2.0 ? Math.sin(clamp(at.t / 2.0, 0, 1) * Math.PI * 0.5) * 9 : Math.max(0, 9 - (at.t - 2.0) * 40);
+    }
     this.tilt.roll = lerp(this.tilt.roll, clamp(tx / 400, -0.3, 0.3) + stag, Math.min(1, dt * 1.5));
     this.tilt.pitch = lerp(this.tilt.pitch, clamp(-tz / 400, -0.3, 0.3) + stag * 0.5, Math.min(1, dt * 1.5));
     this._frame();
-    const standY = this._feetY() + this.bodyH - deadN * 10 + Math.sin(this.s * 0.12) * 1.5 + Math.sin(this.t * 0.9) * 0.8;
+    const standY = this._feetY() + this.bodyH - deadN * 10 - crouch + Math.sin(this.s * 0.12) * 1.5 + Math.sin(this.t * 0.9) * 0.8;
     const lowY = this.root.y + 9;
     this.bodyPos.set(this.root.x, lerp(standY, lowY, down), this.root.z);
     _m.makeBasis(this.right, this.up, _c.copy(this.fwd).negate());
@@ -910,8 +1082,12 @@ class Strider extends Colossus {
     if (down > 0.5) this.sacPos.y = Math.max(this.sacPos.y, this.root.y + 7);
     placeLimb(this.stalk, pivot, this.sacPos, 2.2);
     this.sac.pos.copy(this.sacPos);
+    // (Round 23) The sac breathes; it swells before the rain and the brood.
+    const swell = this.sacSwell ?? 0;
+    this.sac.glowR = 7 * (1 + 0.05 * Math.sin(this.t * 1.3) + 0.5 * swell + (swell > 0.9 ? 0.06 * Math.sin(this.t * 40) : 0));
+    this.sacSwell = Math.max(0, swell - dt * 1.5);
     for (const e of this.sacEyes) {
-      e.position.copy(this.sacPos).addScaledVector(e.userData.dir, 7.2);
+      e.position.copy(this.sacPos).addScaledVector(e.userData.dir, 7.2 * (1 + 0.45 * swell));
       e.scale.setScalar(this.sac.state === "gone" ? 0.6 : 1.3 + 0.3 * Math.sin(this.t * 2 + e.id));
       e.material = this.sac.state === "gone" ? colossusMaterials().dead : colossusMaterials().glow.eye;
     }
@@ -1040,14 +1216,63 @@ class Weeper extends Colossus {
   isHot(p) {
     const a = this.atk;
     if (p.kind === "eye") return a.code === A_CHARGE || this.vulnT > 0;
-    if (p.kind === "wrist") return p.arm.stuckT > 0;
+    if (p.kind === "wrist") return p.arm.stuckT > 0 || this._grabbing(p.arm);
     return false;
   }
 
   mult(p) {
     if (p.kind === "eye" && this.atk.code === A_CHARGE) return 3;
-    if (p.kind === "wrist" && p.arm.stuckT > 0) return 3;
+    if (p.kind === "wrist" && (p.arm.stuckT > 0 || this._grabbing(p.arm))) return 3;
     return super.mult(p);
+  }
+
+  // (Round 23) Is this arm reaching for, or holding, an aircraft?
+  _grabbing(arm) {
+    const a = this.atk;
+    return a.code === A_GRAB && this.arms[a.side] === arm && a.t > 0.6;
+  }
+
+  // (Round 23) Shooting the grabbing wrist breaks its hold (the host).
+  hit(p, amount, heavy, from) {
+    const r = super.hit(p, amount, heavy, from);
+    const a = this.atk;
+    if (r && p.kind === "wrist" && a.code === A_GRAB && this.arms[a.side] === p.arm && a.t > 0.6) {
+      a.wristDmg = (a.wristDmg || 0) + amount;
+      if (a.wristDmg >= 200 || p.state === "gone") {
+        this.endAttack();
+        this.cool.grab = Math.max(this.cool.grab, 8);
+        this.vulnT = Math.max(this.vulnT, 3);
+        this.mgr.say("ITS GRIP BREAKS: it lets go!", 3);
+        this.mgr.onEvent?.("grabBroken", this);
+      }
+    }
+    return r;
+  }
+
+  // The live, free arm nearest p (-1 if none).
+  _freeArm(p) {
+    let best = -1;
+    let bd = Infinity;
+    this.arms.forEach((arm, i) => {
+      if (arm.dead || arm.stuckT > 0) return;
+      const d = this.at(_d, this.bodyPos, arm.side * 17, 0, 0).distanceTo(p);
+      if (d < bd) {
+        bd = d;
+        best = i;
+      }
+    });
+    return best;
+  }
+
+  // (Round 23) Where its fists come down: in front of it, toward p.
+  _slamPoint(p, out) {
+    const f = this.ground(out, 0, 72);
+    _d.set(p.x - f.x, 0, p.z - f.z);
+    const L = _d.length();
+    if (L > 28) _d.multiplyScalar(28 / L);
+    out.add(_d);
+    out.y = this.mgr.groundAt(out.x, out.z);
+    return out;
   }
 
   onWeakDestroyed(p) {
@@ -1087,6 +1312,11 @@ class Weeper extends Colossus {
     if (!this.standing || this.phase === "stagger") return;
     const a = this.atk;
     if (a.code !== A_NONE) {
+      // (Round 23) A grab that caught nothing is over sooner.
+      if (a.code === A_GRAB && !a.caught && a.t >= 2.1) {
+        this.endAttack();
+        return;
+      }
       if (a.code === A_CHARGE && a.t >= a.dur) {
         // The charge done: the beam fires along where it was looking.
         const t = a.target;
@@ -1104,19 +1334,22 @@ class Weeper extends Colossus {
       this.startAttack(A_ROAR, 2.4, 0, near.pos, near);
       return;
     }
+    // (Round 23) THE GRAB: an aircraft in an arm's reach is snatched out of
+    // the air (the hand rises open first: the warning).
+    const gr = m.nearestTarget(this.headPos, 215, true);
+    if (gr && (this.cool.grab ?? 0) <= 0) {
+      const i = this._freeArm(gr.pos);
+      if (i >= 0) {
+        this.cool.grab = this.enraged ? 7 : 10;
+        this.cool.swat = Math.max(this.cool.swat ?? 0, 2.5);
+        this.startAttack(A_GRAB, ATK_DUR[A_GRAB], i, _a.copy(gr.pos).addScaledVector(gr.vel || _b.set(0, 0, 0), 1.0), gr);
+        return;
+      }
+    }
     // A swat: an aircraft in an arm's reach.
     const reach = m.nearestTarget(this.headPos, 190, true);
     if (reach && (this.cool.swat ?? 0) <= 0) {
-      let best = -1;
-      let bd = Infinity;
-      this.arms.forEach((arm, i) => {
-        if (arm.dead || arm.stuckT > 0) return;
-        const d = this.at(_d, this.bodyPos, arm.side * 17, 0, 0).distanceTo(reach.pos);
-        if (d < bd) {
-          bd = d;
-          best = i;
-        }
-      });
+      const best = this._freeArm(reach.pos);
       if (best >= 0) {
         this.cool.swat = this.enraged ? 2.2 : 3.6;
         // Aimed where the aircraft will be at the strike.
@@ -1124,6 +1357,15 @@ class Weeper extends Colossus {
         this.startAttack(A_SWAT, 1.9, best, _a, reach);
         return;
       }
+    }
+    // (Round 23) THE SLAM: on the ground, it rears up, both fists high (a
+    // ring where they will land), and brings them down: a shockwave. The
+    // fists stick a moment after: the wrists are open (x3).
+    const st = m.nearestTarget(this.root, 300, false);
+    if (st && (this.cool.slam ?? 0) <= 0 && this.arms.some((x) => !x.dead && x.stuckT <= 0)) {
+      this.cool.slam = this.enraged ? 6 : 8.5;
+      this.startAttack(A_SLAM, ATK_DUR[A_SLAM], 2, this._slamPoint(st.pos, _a), st);
+      return;
     }
     // The eye beam: charge, then sweep.
     const far = m.nearestTarget(this.headPos, 950, true) || m.nearestTarget(this.headPos, 300, false);
@@ -1154,8 +1396,10 @@ class Weeper extends Colossus {
     const a = this.atk;
     const m = this.mgr;
     for (const arm of this.arms) arm.stuckT = Math.max(0, arm.stuckT - dt);
-    // The rear-up while screeching.
-    this.rear = lerp(this.rear, a.code === A_ROAR ? 1 : 0, Math.min(1, dt * 2.5));
+    // The rear-up while screeching (Round 23: and before a slam, the fists high).
+    this.rear = lerp(this.rear, a.code === A_ROAR || (a.code === A_SLAM && a.t < 1.25) ? (a.code === A_SLAM ? 0.75 : 1) : 0, Math.min(1, dt * (a.code === A_SLAM && a.t > 1.2 ? 9 : 2.5)));
+    this.lean = lerp(this.lean ?? 0, a.code === A_SLAM && a.t > 1.25 && a.t < 2.9 ? 1 : 0, Math.min(1, dt * 6));
+    for (const arm of this.arms) arm.curl = lerp(arm.curl ?? 0, a.code === A_GRAB && this.arms[a.side] === arm ? (a.t < 1.35 ? -0.6 : 1) : a.code === A_SLAM ? 1 : 0, Math.min(1, dt * 6));
     if (a.code === A_NONE) {
       m.beamOff(this);
       return;
@@ -1180,29 +1424,39 @@ class Weeper extends Colossus {
         }
         m.slam(hand, 6);
       }
+      // (Round 23: the swing is followed during the wind-up, and a hit is
+      // judged along the hand's sweep since the last frame, not at a point.)
+      const prev = arm.swatHand && a.started ? arm.swatPrev.copy(arm.swatHand) : (arm.swatPrev ||= V()).copy(hand);
       arm.swatHand = hand.clone();
+      if (host && a.t < 0.95) this._track(a, dt, 160, Math.max(0.3, 1.45 - a.t), false);
       if (a.t > 1.1 && a.t < 1.8 && !a.hit) {
         const lt = m.localTarget();
-        if (lt && lt.air && lt.pos.distanceTo(hand) < 17) {
+        if (lt && lt.air && segDist(lt.pos, prev, hand) < 20) {
           a.hit = true;
           _b.subVectors(a.aim, this.at(_c, this.bodyPos, arm.side * 17, 0, 0)).normalize().multiplyScalar(60);
-          m.hurtLocal(lt, this.enraged ? 85 : 65, "colossus", _b);
+          m.hurtLocal(lt, this.enraged ? D.swatRage : D.swat, "colossus", _b);
           m.say("SWATTED!", 2, true);
           m.shake(0.8);
         }
       }
+    } else if (a.code === A_GRAB) {
+      this._animGrab(a, dt, host);
+    } else if (a.code === A_SLAM) {
+      this._animSlam(a, dt, host);
     } else if (a.code === A_CHARGE) {
       if (!a.started) m.audioFx.charge(m.dist(this.headPos), Math.max(0.3, a.dur - a.t));
-      // The eyes follow the target while charging.
-      if (host && a.target) a.aim.lerp(a.target.pos, Math.min(1, dt * 2));
+      // The eyes follow the target while charging (Round 23: where it is going).
+      if (host && a.target) a.aim.lerp(_b.copy(a.target.pos).addScaledVector(a.target.vel || _c.set(0, 0, 0), 0.3), Math.min(1, dt * 4));
     } else if (a.code === A_BEAM) {
-      // The beam tracks its target, slowly (a tight turn escapes it).
+      // The beam tracks its target, slowly (a tight turn escapes it). (Round
+      // 23: a little faster, 0.57 rad/s (0.75 enraged; was 0.42 and 0.62),
+      // and on where it is, not where it was.)
       if (host && a.target) {
         const from = this.headPos;
         _a.subVectors(a.aim, from).normalize();
-        _b.subVectors(a.target.pos, from).normalize();
+        _b.copy(a.target.pos).addScaledVector(a.target.vel || _c.set(0, 0, 0), 0.06).sub(from).normalize();
         const ang = _a.angleTo(_b);
-        const max = (this.enraged ? 0.62 : 0.42) * dt;
+        const max = (this.enraged ? 0.75 : 0.57) * dt;
         if (ang > 1e-4) {
           const k = Math.min(1, max / ang);
           _a.lerp(_b, k).normalize();
@@ -1216,10 +1470,73 @@ class Weeper extends Colossus {
     a.started = true;
   }
 
+  // (Round 23) The grab: the hand rises open (0-0.9 s: the warning), lunges
+  // where the aircraft will be (0.9-1.45 s: caught within 26 blocks of the
+  // fist), then holds it before its face, crushing (to 4.15 s), and throws.
+  _animGrab(a, dt, host) {
+    const m = this.mgr;
+    const arm = this.arms[a.side];
+    if (!arm || arm.dead) return;
+    const sh = this.at(_e, this.bodyPos, arm.side * 17, 0, 0).clone();
+    const reach = arm.l1 + arm.l2 - 4;
+    const up = _d.copy(sh).addScaledVector(UPV, 60).addScaledVector(this.right, arm.side * 50).addScaledVector(this.fwd, 10).clone();
+    if (host && a.t < 0.9) this._track(a, dt, 220, Math.max(0.2, 1.3 - a.t), false);
+    const aim = _c.copy(a.aim);
+    if (aim.distanceTo(sh) > reach) aim.sub(sh).setLength(reach).add(sh);
+    const hold = _b.copy(this.headPos).addScaledVector(this.fwd, 34).addScaledVector(UPV, -16).addScaledVector(this.right, arm.side * 12);
+    const hand = (arm.atkHand ||= V());
+    const prev = (arm.atkPrev ||= V()).copy(arm.atkN === a.n ? hand : up);
+    if (a.t < 0.9) hand.copy(arm.foot).lerp(up, ease(a.t / 0.9));
+    else if (a.t < 1.45) hand.copy(up).lerp(aim, ease((a.t - 0.9) / 0.55));
+    else if (a.t < 2.1) hand.copy(aim).lerp(hold, ease((a.t - 1.45) / 0.65));
+    else if (a.t < 4.15) hand.copy(hold).add(_e.set(Math.sin(this.t * 17) * 1.5, Math.sin(this.t * 13) * 1.2, Math.cos(this.t * 19) * 1.5));
+    else hand.copy(hold).addScaledVector(this.right, arm.side * 45 * ease(Math.min(1, (a.t - 4.15) / 0.35))).addScaledVector(this.fwd, 20);
+    arm.atkN = a.n;
+    // The catch (this machine's own aircraft; the host also notes any).
+    if (a.t > 0.9 && a.t < 1.55 && !a.hit) {
+      const lt = m.localTarget();
+      if (lt && lt.air && segDist(lt.pos, prev, hand) < 26) {
+        a.hit = true;
+        m.catchLocal(this, arm, lt);
+      }
+      if (host && !a.caught) for (const t of m._targets || m.targetList()) if (t.air && segDist(t.pos, prev, hand) < 26) a.caught = true;
+    }
+    if (!a.started && !this.puppet) m.audioFx.screech(m.dist(this.headPos), 0.5);
+  }
+
+  // (Round 23) The slam: both fists up over its head (0-1.25 s, rearing; the
+  // ring on the ground), then down (to 1.45 s): the blow and its shockwave;
+  // the fists stuck in the ground 1.6 s.
+  _animSlam(a, dt, host) {
+    const m = this.mgr;
+    if (host && a.t < 1.0 && a.target) this._slamPoint(a.target.pos, a.aim);
+    if (a.t < 1.45) m.hz.warn(`w${this.id}`, a.aim, 22, clamp(a.t / 1.4, 0, 1));
+    for (const arm of this.arms) {
+      if (arm.dead) continue;
+      const hand = (arm.atkHand ||= V());
+      arm.atkN = a.n;
+      const top = _d.copy(this.spinePts[6]).addScaledVector(UPV, 55).addScaledVector(this.fwd, 12).addScaledVector(this.right, arm.side * 9);
+      const down = _c.copy(a.aim).addScaledVector(this.right, arm.side * 9);
+      down.y = m.groundAt(down.x, down.z) + 3;
+      if (a.t < 1.25) hand.copy(arm.foot).lerp(top, ease(Math.min(1, a.t / 1.1)));
+      else if (a.t < 1.45) hand.copy(top).lerp(down, ((a.t - 1.25) / 0.2) ** 2);
+      else hand.copy(down);
+    }
+    if (!a.hit && a.t >= 1.45) {
+      a.hit = true;
+      m.impact(this, a.aim, 18, D.slamDirect, 190, D.slamWave, 65);
+      for (const arm of this.arms) {
+        if (arm.dead) continue;
+        arm.stuckT = 1.6;
+        arm.stuckAt = arm.atkHand.clone();
+      }
+    }
+  }
+
   pose(dt) {
     const down = this.fall;
     const a = this.atk;
-    this.tilt.pitch = lerp(this.tilt.pitch, down * -1.1, Math.min(1, dt * 2));
+    this.tilt.pitch = lerp(this.tilt.pitch, down * -1.1 + (this.lean ?? 0) * 0.16, Math.min(1, dt * 2));
     this._frame();
     _m.makeBasis(this.right, this.up, _c.copy(this.fwd).negate());
     // The pelvis on the legs (lower while bent, down when fallen).
@@ -1309,6 +1626,7 @@ class Weeper extends Colossus {
       let hand = arm.foot;
       if (arm.stuckT > 0 && arm.stuckAt) hand = arm.stuckAt;
       else if (a.code === A_SWAT && this.arms[a.side] === arm && !arm.dead && arm.swatHand) hand = arm.swatHand;
+      else if (((a.code === A_GRAB && this.arms[a.side] === arm) || a.code === A_SLAM) && !arm.dead && arm.atkHand && arm.atkN === a.n) hand = arm.atkHand; // (Round 23)
       else if (arm.dead) hand = _b.copy(sh).addScaledVector(UPV, -(arm.l1 + arm.l2) * 0.92).addScaledVector(this.right, arm.side * 8);
       arm.hand.copy(hand);
       if (down > 0.5) arm.hand.y = Math.max(arm.hand.y, this.root.y + 2);
@@ -1326,7 +1644,9 @@ class Weeper extends Colossus {
         _e.copy(_d).addScaledVector(this.right, spread * arm.side).addScaledVector(this.fwd, 0.3).normalize();
         const k1 = _c.copy(arm.hand).addScaledVector(_e, 12);
         placeLimb(f1, arm.hand, k1, 1.2);
-        const k2 = _b.copy(k1).addScaledVector(_e, 9).addScaledVector(UPV, -4);
+        // (Round 23: the fingers curl round a fist, or splay open to grab.)
+        const curl = arm.curl ?? 0;
+        const k2 = _b.copy(k1).addScaledVector(_e, 9 * (1 - Math.max(0, curl) * 0.5) * (1 - curl * 0.2)).addScaledVector(_d, -7 * Math.max(0, curl)).addScaledVector(UPV, -4 * (1 - Math.max(0, curl)));
         placeLimb(f2, k1, k2, 0.8);
       });
       this.caps.push({ a: sh, b: arm.knee, r: 4.5 }, { a: arm.knee, b: arm.hand, r: 3.5 });
@@ -1362,13 +1682,17 @@ class Hive extends Colossus {
     this.abdomen = new THREE.Mesh(lumpyGeometry(this.seed + 7, 40, 31, 50, 0.1, 28), M.body.hive);
     this.abdomen.position.set(0, 22, 52);
     this.bodyG.add(this.abdomen);
-    // Fangs and a cluster of small red eyes.
+    // Fangs and a cluster of small red eyes. (Round 23: the fangs move: they
+    // twitch, spread wide before a spit, and work as the brood comes.)
+    this.fangs = [];
     for (const side of [-1, 1]) {
       const f = new THREE.Mesh(spikeGeometry(), M.bone);
       f.position.set(side * 6, -6, -19);
       f.rotation.set(-2.2, 0, side * 0.3);
       f.scale.set(2.2, 14, 2.2);
+      f.userData.side = side;
       this.bodyG.add(f);
+      this.fangs.push(f);
     }
     for (let i = 0; i < 8; i++) {
       const e = new THREE.Mesh(colossusGeoBall(), M.glow.eye);
@@ -1464,34 +1788,92 @@ class Hive extends Colossus {
       if (all) m.say("Every sac is opening at once!", 3);
       return;
     }
+    // (Round 23) On the ground: it SPITS acid on the target (it rears its head
+    // back, a ring where it lands: pools), POUNDS the ground when one comes
+    // close (it rears up on its hind legs: a shockwave), and drops a BROOD
+    // of skitterers from its sacs.
+    const near = m.nearestTarget(this.root, 175, false);
+    if (near && (this.cool.pound ?? 0) <= 0) {
+      this.cool.pound = this.enraged ? 6 : 8.5;
+      this.startAttack(A_POUND, ATK_DUR[A_POUND], 0, this.ground(_a, 0, 58), near);
+      return;
+    }
+    const sp = m.nearestTarget(this.mouth, 460, false);
+    if (sp && (this.cool.spit ?? 0) <= 0) {
+      this.cool.spit = this.enraged ? 3.2 : 4.6;
+      this.startAttack(A_SPIT, ATK_DUR[A_SPIT], 0, _a.set(sp.pos.x, m.groundAt(sp.pos.x, sp.pos.z), sp.pos.z), sp);
+      return;
+    }
+    if ((this.cool.brood ?? 0) <= 0 && live.length && m.nearestTarget(this.root, 520, false)) {
+      this.cool.brood = this.enraged ? 10 : 15;
+      this.startAttack(A_BROOD, ATK_DUR[A_BROOD], 0, this.abdPos, null);
+      return;
+    }
     const s = m.nearestTarget(this.mouth, 520, true);
     if (s && (this.cool.glob ?? 2) <= 0) {
       this.cool.glob = this.enraged ? 3.5 : 5;
-      m.spitGlobs(this, this.mouth, s, 2, 160);
+      m.spitGlobs(this, this.mouth, s, this.enraged ? 4 : 3, 170, 18);
     }
   }
 
-  animAttack(dt) {
+  animAttack(dt, host) {
     const a = this.atk;
     for (const e of this.eggs) if (a.code !== A_OPEN) e.openT = 0;
+    this._dropRaised(); // (Round 23)
+    this.rearUp = lerp(this.rearUp ?? 0, a.code === A_POUND && a.t < 1.45 ? 1 : 0, Math.min(1, dt * (a.code === A_POUND && a.t >= 1.45 ? 14 : 2.2)));
+    this.gape = lerp(this.gape ?? 0, a.code === A_SPIT && a.t < 1.05 ? 1 : a.code === A_BROOD ? 0.5 : 0, Math.min(1, dt * 5));
     if (a.code === A_NONE) return;
     a.t += dt;
+    const m = this.mgr;
+    if (a.code === A_SPIT) {
+      // (Round 23) The spit: head back, fangs wide (1 s), the acid arcs over.
+      if (host && a.t < 0.85) this._track(a, dt, 30, 0.9);
+      m.hz.warn(`h${this.id}`, a.aim, 15, clamp(a.t / 1.6, 0, 1));
+      if (!a.hit && a.t >= 1.05) {
+        a.hit = true;
+        if (host) m.rainGlobs(this, this.mouth, a.aim, this.enraged ? 7 : 5, 12, 0.6);
+      }
+    } else if (a.code === A_POUND) {
+      // (Round 23) The pound: up on its hind legs (1.45 s; the ring in front),
+      // then down with all its weight.
+      m.hz.warn(`p${this.id}`, a.aim, 30, clamp(a.t / 1.45, 0, 1));
+      if (!a.hit && a.t >= 1.6) {
+        a.hit = true;
+        m.impact(this, a.aim, 28, D.poundDirect, 170, D.poundWave, 55);
+      }
+    } else if (a.code === A_BROOD) {
+      // (Round 23) The sacs heave; skitterers drop from the abdomen.
+      if (!a.hit && a.t >= 1.0) {
+        a.hit = true;
+        const at = _b.set(this.abdPos.x, m.groundAt(this.abdPos.x, this.abdPos.z), this.abdPos.z);
+        m.burst(this.abdPos, true);
+        if (host) m.minions(this, at, this.enraged ? 4 : 3);
+      }
+    }
     // (A guest: which sacs are opening comes as the side: 99 all, else one.)
     if (a.code === A_OPEN && this.puppet) for (const e of this.eggs) e.openT = e.state !== "gone" && (a.side === 99 || a.side === e.idx) ? Math.max(0.01, a.dur - a.t) : 0;
   }
 
   pose(dt) {
     const down = this.fall;
-    this.tilt.pitch = lerp(this.tilt.pitch, Math.sin(this.s * 0.25) * 0.03, Math.min(1, dt * 2));
+    const rear = (this.rearUp ?? 0) * (1 - down);
+    this.tilt.pitch = Math.sin(this.s * 0.25) * 0.03 * (1 - rear) + rear * 0.55 + (this.tilt.pitch - (Math.sin(this.s * 0.25) * 0.03 * (1 - rear) + rear * 0.55)) * Math.exp(-dt * 2);
     this.tilt.roll = lerp(this.tilt.roll, (this.phase === "stagger" ? Math.sin(this.phaseT * 4) * 0.1 : 0) + down * 0.25, Math.min(1, dt * 2));
     this._frame();
-    const T = this.bodyPos.set(this.root.x, lerp(this._feetY() + this.bodyH + Math.sin(this.t * 1.1) * 0.8, this.root.y + 12, down), this.root.z);
+    const T = this.bodyPos.set(this.root.x, lerp(this._feetY() + this.bodyH + rear * 26 + Math.sin(this.t * 1.1) * 0.8, this.root.y + 12, down), this.root.z);
     _m.makeBasis(this.right, this.up, _c.copy(this.fwd).negate());
     this.bodyG.position.copy(T);
     this.bodyG.quaternion.setFromRotationMatrix(_m);
-    // The abdomen breathes.
-    const br = 1 + Math.sin(this.t * 0.8) * 0.025;
-    this.abdomen.scale.set(br, br, br);
+    // The abdomen breathes (Round 23: heaving harder with a brood or a spit coming).
+    const heave = this.atk.code === A_BROOD || this.atk.code === A_OPEN ? 0.07 : 0.025;
+    const br = 1 + Math.sin(this.t * (heave > 0.03 ? 5 : 0.8)) * heave;
+    this.abdomen.scale.set(br, br * (1 + heave * 0.5), br);
+    // (Round 23) The fangs: a twitch now and then, wide before a spit.
+    const gape = this.gape ?? 0;
+    for (const f of this.fangs) {
+      const tw = Math.max(0, Math.sin(this.t * 1.7 + f.userData.side)) ** 12 * 0.25;
+      f.rotation.set(-2.2 + gape * 0.55 + tw, 0, f.userData.side * (0.3 + gape * 0.5 + tw));
+    }
     this.at(this.abdPos, T, 0, 22, -52);
     this.at(this.mouth, T, 0, -4, 21);
     this.caps.length = 0;
@@ -1508,6 +1890,26 @@ class Hive extends Colossus {
     for (const q of this.plates) local(q.pos, q.local);
     for (const l of this.legs) {
       this.at(l.hip, T, l.ax, 2, l.az);
+      // (Round 23) Rearing: the front pair up off the ground, pawing at the air;
+      // they come down where the blow lands.
+      if (l.i < 2) {
+        if (rear > 0.05 && this.atk.code === A_POUND) {
+          if (!l.stomp) {
+            l.stomp = true;
+            l.stompCode = A_POUND;
+            l.stompN = this.atk.n;
+            l.swing = -1;
+            (l.sFrom ||= V()).copy(l.foot);
+          }
+          const side = l.hx > 0 ? 1 : -1;
+          const paw = this.at(_e, T, side * 34, 18 + Math.sin(this.t * 6 + side) * 6, 42);
+          l.foot.lerpVectors(l.sFrom, paw, rear);
+        } else if (l.stomp && this.atk.code === A_POUND) {
+          // Down onto the ground in front.
+          const side = l.hx > 0 ? 1 : -1;
+          this.ground(l.foot, side * 30, 60);
+        }
+      }
       _a.set(l.hip.x - T.x, 0, l.hip.z - T.z).normalize();
       const pole = _b.copy(_a).multiplyScalar(0.6).addScaledVector(UPV, down > 0.5 ? -0.2 : 1).normalize();
       solveKnee(l.hip, l.foot, l.l1, l.l2, pole, l.knee);
@@ -1568,6 +1970,14 @@ export class ColossusManager {
     this.markersOn = true;
     this.stats = { swarmKilled: 0 };
     this.stallT = 0;
+    // (Round 23) The warnings, shockwaves and acid pools (js/colossus-attacks.js);
+    // this machine's aircraft in a Watcher's fist; the minions dropped.
+    this.hz = new ColossusHazards(this);
+    this.grab = null;
+    this._lp = V(); // this machine's player's chest, live (the targets' pos)
+    this.stats.minions = 0;
+    this.stats.grabs = 0;
+    this.stats.impacts = 0;
     // (js/ufos.js: every weapon that hits UFOs asks this too.)
     if (ufos) {
       ufos.extras = ufos.extras || [];
@@ -1625,6 +2035,8 @@ export class ColossusManager {
     this.globs.length = 0;
     this.audioFx.setDrone(Infinity);
     this.audioFx.setBeam(false);
+    this.hz.clear(); // (Round 23)
+    this.grab = null;
   }
 
   // ---------- The world ----------
@@ -1765,7 +2177,11 @@ export class ColossusManager {
   targetList() {
     const out = [];
     const lt = this.localTarget();
-    if (lt) out.push({ ...lt, pos: lt.pos.clone() });
+    // (Round 23 fix: the local target's pos was a copy taken when the list
+    // was made, so an attack that follows its target (the beam, a swat's
+    // aim) followed where this machine's player had been. Now it is live: the
+    // vehicle's own pos, or the player's chest refreshed every frame.)
+    if (lt) out.push({ ...lt, pos: lt.ref === this.player ? this._lp.copy(lt.pos) : lt.ref.pos || lt.pos.clone() });
     for (const t of this.remoteTargets?.() || []) out.push(t);
     return out;
   }
@@ -1799,28 +2215,63 @@ export class ColossusManager {
 
   // ---------- Attacks' shared parts ----------
 
-  // Acid globs at target t: n, lobbed with a lead, from p.
-  spitGlobs(c, p, t, n, speed) {
+  // Acid globs at target t: n, lobbed with a lead, from p. (Round 23:
+  // `spread` how wide they scatter (was always 30); flags 1: a pool where
+  // it lands; the flak fuse 20 (was 16).)
+  spitGlobs(c, p, t, n, speed, spread = 30, flags = 0) {
     for (let i = 0; i < n; i++) {
       const tof = p.distanceTo(t.pos) / speed;
-      const aim = _a.copy(t.pos).addScaledVector(t.vel || _b.set(0, 0, 0), tof * (0.7 + Math.random() * 0.5));
-      aim.x += (Math.random() - 0.5) * 30;
-      aim.y += (Math.random() - 0.5) * 20 + 5 * tof * tof; // (the drop)
-      aim.z += (Math.random() - 0.5) * 30;
+      const aim = _a.copy(t.pos).addScaledVector(t.vel || _b.set(0, 0, 0), tof * (0.8 + Math.random() * 0.35));
+      aim.x += (Math.random() - 0.5) * spread;
+      aim.y += (Math.random() - 0.5) * spread * 0.66 + 5 * tof * tof; // (the drop)
+      aim.z += (Math.random() - 0.5) * spread;
       const v = aim.sub(p).normalize().multiplyScalar(speed);
-      this.addGlob(p, v, c.id);
-      this.onSend?.(["g", r1(p.x), r1(p.y), r1(p.z), r1(v.x), r1(v.y), r1(v.z), c.id]);
+      this._sendGlob(c, p, v, flags);
     }
     this.audioFx.burst(this.dist(p), false);
   }
 
-  addGlob(p, v, owner) {
+  _sendGlob(c, p, v, flags = 0) {
+    this.addGlob(p, v, c.id, flags);
+    this.onSend?.(["g", r1(p.x), r1(p.y), r1(p.z), r1(v.x), r1(v.y), r1(v.z), c.id, flags]);
+  }
+
+  // (Round 23) Acid rained on an area: n globs from p, each landing (after
+  // about T seconds) within `spread` of `at`, a pool where each lands.
+  rainGlobs(c, p, at, n, spread, T = 2.2) {
+    const G = 10; // (the globs' gravity)
+    // Lobbed high enough to clear the ground on the way (a hill between would
+    // catch a flat throw): the arc over the straight line at fraction f is
+    // G t^2 f (1 - f) / 2; it must top every bump by 4. Not a laser either.
+    const L = Math.hypot(at.x - p.x, at.z - p.z);
+    const y1 = this.groundAt(at.x, at.z);
+    let t2 = Math.max(T * T, (L / 140) ** 2);
+    for (let k = 1; k < 10; k++) {
+      const f = k / 10;
+      const bump = this.groundAt(p.x + (at.x - p.x) * f, p.z + (at.z - p.z) * f) - (p.y + (y1 - p.y) * f) + 4;
+      if (bump > 0) t2 = Math.max(t2, (2 * bump) / (G * f * (1 - f)));
+    }
+    T = Math.min(5.8, Math.sqrt(t2));
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + Math.random() * 0.8;
+      const r = i === 0 ? 0 : spread * (0.35 + Math.random() * 0.65);
+      const x = at.x + Math.cos(a) * r;
+      const z = at.z + Math.sin(a) * r;
+      const y = this.groundAt(x, z);
+      const t = T * (0.9 + Math.random() * 0.2);
+      const v = _b.set((x - p.x) / t, (y - p.y + 0.5 * G * t * t) / t, (z - p.z) / t);
+      this._sendGlob(c, p, v, 1);
+    }
+    this.audioFx.burst(this.dist(p), true);
+  }
+
+  addGlob(p, v, owner, flags = 0) {
     const M = colossusMaterials();
     const mesh = new THREE.Mesh(colossusGeoBall(), M.acid);
-    mesh.scale.setScalar(2.2);
+    mesh.scale.setScalar(flags & 1 ? 2.8 : 2.2);
     mesh.position.copy(p);
     this.scene.add(mesh);
-    this.globs.push({ pos: p.clone(), vel: v.clone(), life: 6, mesh, owner, closest: Infinity });
+    this.globs.push({ pos: p.clone(), vel: v.clone(), life: 7, mesh, owner, closest: Infinity, pool: !!(flags & 1) });
     if (this.globs.length > 40) {
       const g = this.globs.shift();
       this.scene.remove(g.mesh);
@@ -1838,20 +2289,29 @@ export class ColossusManager {
       g.pos.addScaledVector(g.vel, dt);
       g.mesh.position.copy(g.pos);
       if (fx?.glow && Math.random() < 0.7) fx.glow.spawn({ x: g.pos.x, y: g.pos.y, z: g.pos.z, life: 0.35, size0: 1.6, size1: 0.3, color0: ac, alpha: 0.7 });
-      let pop = g.life <= 0 || g.pos.y < this.groundAt(g.pos.x, g.pos.z);
+      const landed = g.pos.y < this.groundAt(g.pos.x, g.pos.z);
+      let pop = g.life <= 0 || landed;
       // This machine's own aircraft or player: a direct hit, or flak close by.
       if (lt && !pop) {
         const d = g.pos.distanceTo(lt.pos);
         if (d < (lt.air ? 7 : 3)) {
-          this.hurtLocal(lt, lt.air ? 16 : 8, "colossus");
+          this.hurtLocal(lt, lt.air ? D.globAir : D.globFoot, "colossus");
           this.say("Acid hit!", 1.5, true);
           pop = true;
-        } else if (lt.air && d > g.closest && g.closest < 16 && !g.flak) {
+        } else if (lt.air && d > g.closest && g.closest < 20 && !g.flak) {
           g.flak = true;
-          this.hurtLocal(lt, 6, "colossus");
+          this.hurtLocal(lt, D.flak, "colossus");
           pop = true;
         }
         g.closest = Math.min(g.closest, d);
+      }
+      // (Round 23) Landing: a splash, and a pool of acid (the rain, the spit).
+      if (landed && g.pool) {
+        g.pos.y = this.groundAt(g.pos.x, g.pos.z);
+        this.hz.pool(g.pos, 5.5, 7, D.poolDps);
+        const gr = this.hz._grounded(lt);
+        if (gr && gr.over < 3 && Math.hypot(gr.x - g.pos.x, gr.z - g.pos.z) < 5) this.hz._hurt(lt, gr, D.splash, "colossus", g.pos, 6);
+        this.dust(g.pos, 0.5, 4);
       }
       if (pop) {
         if (fx?.glow) for (let k = 0; k < 8; k++) fx.glow.spawn({ x: g.pos.x, y: g.pos.y, z: g.pos.z, vx: (Math.random() - 0.5) * 16, vy: (Math.random() - 0.5) * 16, vz: (Math.random() - 0.5) * 16, life: 0.6, size0: 2.2, size1: 0.4, color0: ac, alpha: 0.8, drag: 2 });
@@ -1892,10 +2352,10 @@ export class ColossusManager {
     this.audioFx.setBeam(true, this.dist(from));
     // Burns this machine's aircraft (or player) along it.
     const lt = this.localTarget();
-    if (lt && segDist(lt.pos, from, b.end) < (lt.air ? 8 : 3)) {
+    if (lt && segDist(lt.pos, from, b.end) < (lt.air ? 10 : 3)) {
       b.burnT = (b.burnT ?? 0) + dt;
       if (b.burnT > 0.2) {
-        this.hurtLocal(lt, Math.ceil((c.enraged ? 60 : 48) * b.burnT), "colossus");
+        this.hurtLocal(lt, Math.ceil((c.enraged ? D.beamRage : D.beam) * b.burnT), "colossus");
         b.burnT = 0;
         if (this.time - (b.saidT ?? -9) > 3) {
           b.saidT = this.time;
@@ -1931,6 +2391,99 @@ export class ColossusManager {
       this.stallT = 2.6;
       this.stallJet = lt.ref;
       this.say("THE SCREECH! Your engines stalled: they'll catch again in a moment.", 2.5, true);
+    }
+  }
+
+  // ---------- (Round 23) Impacts, minions, the grab ----------
+
+  // A blow on the ground at p (a stomp, a slam, a pound): dust, the thud,
+  // the shake, the crush (the host); this machine's player within rDirect
+  // takes dmgDirect; a shockwave runs out to waveR (waveDmg, jump it).
+  impact(c, p, rDirect, dmgDirect, waveR, waveDmg, speed = 55) {
+    this.stats.impacts++;
+    const d = this.dist(p);
+    this.dust(p, 2.6, 22);
+    this.audioFx.thud(d, true);
+    this.shake(1.1 * Math.max(0, 1 - d / 520));
+    if (!this.puppets) this.crush(p, Math.min(9, rDirect * 0.5));
+    const lt = this.localTarget();
+    const g = this.hz._grounded(lt);
+    let direct = false;
+    if (g && Math.hypot(g.x - p.x, g.z - p.z) < rDirect && g.over < rDirect * 0.8) {
+      direct = true;
+      this.hz._hurt(lt, g, dmgDirect, "colossus", p, 18);
+      this.say("CRUSHED!", 1.5, true);
+    }
+    this.hz.wave(p, waveR, speed, waveDmg, { r0: rDirect * 0.6 });
+    // (A player hit straight on isn't hit by the wave as well.)
+    if (direct) this.hz.waves[this.hz.waves.length - 1].hit = true;
+  }
+
+  // Minions dropped at p (the host: ordinary mobs, synced as mobs are). At
+  // most COLOSSUS_DAMAGE.minionCap of c's alive at once.
+  minions(c, p, n, race = "skitter") {
+    if (this.puppets) return 0;
+    c.minions = (c.minions || []).filter((m) => !m.dead && !m.removed);
+    let k = 0;
+    for (let i = 0; i < n && c.minions.length < D.minionCap; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = 4 + Math.random() * 10;
+      const x = p.x + Math.cos(a) * r;
+      const z = p.z + Math.sin(a) * r;
+      const m = spawnAlien(race, { x, y: this.groundAt(x, z), z });
+      if (!m) continue;
+      m.colossusMinion = c.id;
+      c.minions.push(m);
+      k++;
+      this.stats.minions++;
+      this.dust(_a.set(x, this.groundAt(x, z), z), 0.6, 5);
+    }
+    if (k) this.burst(p, false);
+    return k;
+  }
+
+  // This machine's aircraft caught in a Watcher's fist (judged here, as the
+  // other attacks are): held at the hand, crushed (30 a second) until the
+  // wrist is shot (the host ends the attack: let go) or it throws it.
+  catchLocal(c, arm, lt) {
+    if (this.grab || !lt?.air) return;
+    this.grab = { c, n: c.atk.n, arm, ref: lt.ref, t: 0, tick: 0 };
+    this.stats.grabs++;
+    this.say("GRABBED! Shoot its WRIST to break free!", 3, true);
+    this.shake(0.9);
+  }
+
+  _updateGrab(dt) {
+    const g = this.grab;
+    if (!g) return;
+    const c = g.c;
+    const v = g.ref;
+    const a = c.atk;
+    const held = c.alive && a.code === A_GRAB && a.n === g.n && !g.arm.dead && v === this.vehicles?.active && v.alive !== false;
+    if (!held) {
+      this.grab = null;
+      if (v?.vel) v.vel.copy(c.fwd).multiplyScalar(40).addScaledVector(UPV, 10);
+      if (c.alive && v === this.vehicles?.active) this.say("It let go! Fly!", 2, true);
+      return;
+    }
+    g.t += dt;
+    // Held in the fist: the hand's position, shaken.
+    v.pos.copy(g.arm.hand).addScaledVector(UPV, 4);
+    v.vel?.set(Math.sin(this.time * 40) * 3, 0, Math.cos(this.time * 37) * 3);
+    if (v.throttle !== undefined) v.throttle = 0;
+    g.tick -= dt;
+    if (g.tick <= 0) {
+      g.tick = 0.25;
+      this.hurtLocal({ ref: v, local: true }, Math.ceil(D.grabDps * 0.25), "colossus");
+      this.shake(0.3);
+    }
+    // The throw: away and down, hard.
+    if (a.t >= 4.15) {
+      this.grab = null;
+      v.vel?.copy(c.fwd).multiplyScalar(85).addScaledVector(c.right, g.arm.side * 30).addScaledVector(UPV, -25);
+      this.hurtLocal({ ref: v, local: true }, D.throw, "colossus");
+      this.say("THROWN!", 2, true);
+      this.shake(1);
     }
   }
 
@@ -1975,7 +2528,7 @@ export class ColossusManager {
         continue;
       }
       p.life -= dt;
-      const speed = 152 * (this.byId(p.owner)?.enraged ? 1.12 : 1);
+      const speed = 185 * (this.byId(p.owner)?.enraged ? 1.12 : 1); // (Round 23: was 152, no faster than a cruising jet; full throttle still leaves them)
       // Flares lure them (most of them, each decides once per flare).
       if (!p.decoy || p.decoy.life <= 0) {
         p.decoy = null;
@@ -2004,10 +2557,12 @@ export class ColossusManager {
       if (tp) {
         const dist = p.pos.distanceTo(tp);
         const aim = _a.copy(tp);
-        if (tv) aim.addScaledVector(tv, Math.min(1.2, dist / speed) * 0.6);
+        // (Round 23: a fuller lead, and a little quicker to turn: with their
+        // targets' positions now live (targetList) they chased a jet's tail.)
+        if (tv) aim.addScaledVector(tv, Math.min(1.6, dist / speed) * 0.9);
         const want = aim.sub(p.pos).normalize();
         const cur = _b.copy(p.vel).normalize();
-        cur.lerp(want, Math.min(1, dt * 2.1)).normalize();
+        cur.lerp(want, Math.min(1, dt * 2.5)).normalize();
         const sp = Math.min(speed, p.vel.length() + 120 * dt);
         p.vel.copy(cur).multiplyScalar(sp);
         // On a flare: it pops on it.
@@ -2314,7 +2869,7 @@ export class ColossusManager {
   // ---------- Every frame ----------
 
   update(dt) {
-    if (!this.list.length && !this.swarm.length && !this.globs.length) {
+    if (!this.list.length && !this.swarm.length && !this.globs.length && !this.hz.busy) {
       if (this._hadAny) {
         this._hadAny = false;
         this.audioFx.setDrone(Infinity);
@@ -2348,8 +2903,10 @@ export class ColossusManager {
     this._updateSwarm(dt);
     this._drawSwarm();
     this._updateStall(dt);
+    this._updateGrab(dt); // (Round 23)
+    this.hz.update(dt);
     // Bumping into one: an aircraft flown into a leg or the body is hurt and thrown off.
-    this._bump(dt);
+    if (!this.grab) this._bump(dt);
     this.audioFx.setDrone(nearest < 2500 ? nearest : Infinity, rage);
     this._markers(this.camera);
   }
@@ -2544,7 +3101,7 @@ export class ColossusManager {
         a.hit = false;
         a.started = false;
         a.side = side | 0;
-        a.dur = { [A_SWAT]: 1.9, [A_CHARGE]: 2.6, [A_BEAM]: 2.8, [A_ROAR]: 2.4, [A_LASH]: 1.35, [A_OPEN]: 1.2 }[a.code] || 0;
+        a.dur = ATK_DUR[a.code] || 0; // (Round 23: the table, ATK_DUR)
       }
       if ([ax, ay, az].every(Number.isFinite)) {
         if (a.code === A_BEAM) a.aim.lerp(_a.set(ax, ay, az), 0.5);
@@ -2576,7 +3133,7 @@ export class ColossusManager {
   // A one-off from the host (a glob).
   applyEvent(e) {
     if (!Array.isArray(e)) return;
-    if (e[0] === "g" && e.slice(1, 7).every(Number.isFinite)) this.addGlob(_a.set(e[1], e[2], e[3]), _b.set(e[4], e[5], e[6]), e[7]);
+    if (e[0] === "g" && e.slice(1, 7).every(Number.isFinite)) this.addGlob(_a.set(e[1], e[2], e[3]), _b.set(e[4], e[5], e[6]), e[7], e[8] | 0);
   }
 
   // The status for the director's boss bar: the colossus nearest the players.
@@ -2629,4 +3186,4 @@ export function colossusAimEntries(c) {
   return out;
 }
 
-export const COLOSSUS_ATTACKS = { A_NONE, A_SWAT, A_CHARGE, A_BEAM, A_ROAR, A_LASH, A_OPEN };
+export const COLOSSUS_ATTACKS = { A_NONE, A_SWAT, A_CHARGE, A_BEAM, A_ROAR, A_LASH, A_OPEN, A_STOMP, A_GRAB, A_SLAM, A_RAIN, A_SPIT, A_POUND, A_BROOD };

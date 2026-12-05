@@ -32,6 +32,8 @@
 //   node r22-terrain-tests.mjs [--only=substring] [--node] [--verbose]
 //   node r22-terrain-tests.mjs --fingerprints [GAME_ROOT=dir]   (prints the older generators' fingerprints)
 // (GAME_ROOT=dir runs another copy of the game; SHOTS=dir saves screenshots.)
+// (Round 23: generator 5 is a new world's now, r23-terrain-tests.mjs: these
+// check generator 4 as a world saved with it, its record saying 4.)
 import http from "node:http";
 import path from "node:path";
 import fs from "node:fs";
@@ -90,6 +92,10 @@ const FP_CASES = [
   ["gen3 missions 777", 777, G3M, [[-42, 52]]],
   ["gen3 survival 9001", 9001, G3S, [[-13, -19]]],
   ["gen3 survival 42", 42, G3S, [[-59, -7]]],
+  // (Round 23: generator 4 too, now that generator 5 is a new world's)
+  ["gen4 missions 777", 777, G4M, [[-42, 52]]],
+  ["gen4 missions 842645", 842645, G4M, [[10, -20]]],
+  ["gen4 survival 9001", 9001, G4S, [[-13, -19]]],
 ];
 // (Taken from the Round 21 code, 3dc2d0b: `--fingerprints GAME_ROOT=<a copy of it>`.)
 const FP_WANT = {
@@ -98,6 +104,10 @@ const FP_WANT = {
   "gen3 missions 777": "1d642599/fa9c251f",
   "gen3 survival 9001": "183c9178/1ec66e99",
   "gen3 survival 42": "a5670b53/aaeb26b0",
+  // (Round 23: generator 4's, taken from the Round 22 code, 89e4887)
+  "gen4 missions 777": "ac0469a/1606c91f",
+  "gen4 missions 842645": "3d15a8f8/35da24a2",
+  "gen4 survival 9001": "fcf12567/fde994eb",
 };
 function fingerprint(seed, opts, chunks) {
   const T = new TerrainGenerator(seed, opts);
@@ -156,20 +166,21 @@ const WT = await imp("js/worldtype.js");
 
 // ---------- Node ----------
 
-await check("the gating: a new world (either type) has generator 4, a saved one keeps its own, the option reaches the generator", async () => {
+await check("the gating: a world saved with generator 4 (either type) keeps it, an older one keeps its own, the option reaches the generator", async () => {
   const g = WT.terrainGenOf;
-  assert(WT.GEN_TERRAIN_V2 === 4 && WT.TERRAIN_GEN === WT.GEN_TERRAIN_V2, "generator 4 is a new world's");
-  assert(g("missions", undefined) === 4 && g("survival", undefined) === 4, "a new world of either type");
+  // (Round 23: a new world's is 5 or later now)
+  assert(WT.GEN_TERRAIN_V2 === 4 && WT.TERRAIN_GEN >= WT.GEN_TERRAIN_V2, "generator 4");
+  assert(g("missions", undefined) === WT.TERRAIN_GEN && g("survival", undefined) === WT.TERRAIN_GEN, "a new world of either type: the newest");
   assert(g("missions", 3, { old: true }) === 3 && g("missions", 2, { old: true }) === 2 && g("missions", undefined, { old: true }) === 1, "a saved Missions world keeps its generator");
   assert(g("survival", 3, { old: true }) === 3 && g("survival", undefined, { old: true }) === 3 && g("survival", 2) === 3 && g("survival", 1) === 3, "a Survival world saved before Round 22: 3, the land it always had");
-  assert(g("survival", 4, { old: true }) === 4 && g("missions", 4, { old: true }) === 4 && g("missions", 99) === 4 && g("survival", 99) === 4, "a world saved with 4 keeps it (a newer number: the newest known)");
+  assert(g("survival", 4, { old: true }) === 4 && g("missions", 4, { old: true }) === 4 && g("missions", 99) === WT.TERRAIN_GEN && g("survival", 99) === WT.TERRAIN_GEN, "a world saved with 4 keeps it (a newer number: the newest known)");
   const opts = (type, gen) => {
     WT.setWorldType(type, { gen });
     return { ...WT.terrainOptions(), gen: WT.terrainGen() };
   };
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-  assert(same(opts("missions", undefined), { sites: true, vanilla: true, bigAirports: true, terrainV2: true, gen: 4 }), JSON.stringify(opts("missions", undefined)));
-  assert(same(opts("survival", undefined), { sites: false, vanilla: true, terrainV2: true, gen: 4 }), JSON.stringify(opts("survival", undefined)));
+  assert(same(opts("missions", 4), { sites: true, vanilla: true, bigAirports: true, terrainV2: true, gen: 4 }), JSON.stringify(opts("missions", 4)));
+  assert(same(opts("survival", 4), { sites: false, vanilla: true, terrainV2: true, gen: 4 }), JSON.stringify(opts("survival", 4)));
   // The older ones' options are exactly what they were (no new key).
   assert(same(opts("missions", 3), { ...G3M, gen: 3 }) && same(opts("missions", 2), { ...G2, gen: 2 }) && same(opts("missions", 1), { ...G1, gen: 1 }), "an older Missions world's options");
   assert(same(opts("survival", 3), { ...G3S, gen: 3 }), `an older Survival world's options: ${JSON.stringify(opts("survival", 3))}`);
@@ -706,9 +717,19 @@ async function browserChecks() {
 
   // ---------- A new Survival world ----------
   const S_SEED = 9001;
+  const M_SEED = 842645;
   const sv = surveyOf(S_SEED, 4);
   const peak = sv.tops[0];
-  const page = await newPage("survival");
+  // (Round 23: a world saved with generator 4, its record says so)
+  const gen4 = (type) => ({
+    fn: ([seed, t]) => {
+      try {
+        if (!localStorage.getItem(`ufocombat_v1_world_${seed}`)) localStorage.setItem(`ufocombat_v1_world_${seed}`, JSON.stringify({ type: t, gen: 4 }));
+      } catch {}
+    },
+    arg: [type === "survival" ? S_SEED : M_SEED, type],
+  });
+  const page = await newPage("survival", gen4("survival"));
   await page.goto(`http://127.0.0.1:${PORT}/index.html?seed=${S_SEED}&type=survival&graphics=low`, { waitUntil: "load", timeout: 60000 });
   await page.waitForFunction(() => !!window.__ufo && window.__ufo.graphicsReady, null, { timeout: 120000 });
   await play(page);
@@ -769,8 +790,7 @@ async function browserChecks() {
   await page.context().close();
 
   // ---------- A new Missions world ----------
-  const M_SEED = 842645;
-  const mpage = await newPage("missions");
+  const mpage = await newPage("missions", gen4("missions"));
   await mpage.goto(`http://127.0.0.1:${PORT}/index.html?seed=${M_SEED}&type=missions&graphics=low`, { waitUntil: "load", timeout: 60000 });
   await mpage.waitForFunction(() => !!window.__ufo && window.__ufo.graphicsReady, null, { timeout: 120000 });
   await play(mpage);

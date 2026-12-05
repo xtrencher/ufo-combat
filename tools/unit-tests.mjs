@@ -1876,7 +1876,15 @@ console.log("\nProgression (progression.js)");
         assert.ok(!owned.has(id), "crates never repeat a weapon");
       }
     }
-    for (let i = 0; i < 100; i++) for (const [id] of rollLoot("crate", null, 1, new Set([ITEM.PISTOL]), rand)) assert.ok(![ITEM.BAZOOKA, ITEM.AIRSTRIKE, ITEM.SNIPER_RIFLE].includes(id), "no heavy crate weapons early");
+    for (let i = 0; i < 100; i++) for (const [id] of rollLoot("crate", null, 0, new Set([ITEM.PISTOL]), rand)) assert.ok(![ITEM.BAZOOKA, ITEM.AIRSTRIKE, ITEM.SNIPER_RIFLE].includes(id), "no heavy crate weapons at the very start");
+    // (Round 23: from tier 1 a crate often holds the bazooka too; the airstrike from tier 2, the sniper rifle still at its tier.)
+    let baz = 0;
+    for (let i = 0; i < 400; i++) {
+      const l = rollLoot("crate", null, 1, new Set([ITEM.PISTOL]), rand).map(([id]) => id);
+      assert.ok(!l.includes(ITEM.AIRSTRIKE) && !l.includes(ITEM.SNIPER_RIFLE), "no airstrike or sniper rifle at tier 1");
+      if (l.includes(ITEM.BAZOOKA)) baz++;
+    }
+    assert.ok(baz > 120 && baz < 260, `the bazooka in about 45% of tier-1 crates: ${baz}/400`);
     // Aliens: nothing before the chain gets there, then weakest first, and a green never carries a railgun.
     for (let i = 0; i < 300; i++) for (const [id] of rollLoot("alien", "red", 1, new Set(), rand)) assert.ok(!isWeapon(id), "no alien weapon at tier 1");
     assert.equal(pickAlienWeapon("green", 5, new Set()), ITEM.LASER_BLASTER);

@@ -648,6 +648,9 @@ await browserCheck("its attacks hurt a jet: the swat, the eye beam, the acid, th
       j.vel.set(0, 0, 0);
       j.health = Math.max(j.health, 60);
     };
+    // (Round 23) A sturdier test jet: the harder acid's forced volleys can take
+    // more than 60 in one frame, killing the jet before the tendrils' turn.
+    j.maxHealth = j.health = 1000;
     // The swat: the jet by its shoulder, in reach, where the hand will pass.
     const sh = c.at(new T.Vector3(), c.spinePts[6], -17, -4, 0);
     const p1 = sh.clone().addScaledVector(c.fwd, 60).addScaledVector(c.right, -50);

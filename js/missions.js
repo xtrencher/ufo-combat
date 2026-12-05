@@ -14,6 +14,8 @@ import { dayLength } from "./sky.js";
 import { summonTank } from "./vehicle-tank.js";
 import { placeHeli } from "./vehicle-heli.js"; // (Round 14)
 import { colossusMission, colossusCleanup } from "./mission-colossi.js"; // (Round 21: the colossi)
+import { waveRaces } from "./alien-races.js"; // (Round 23: the new alien races in the landing parties)
+import { carMission, carMissionFrame, carCleanup } from "./mission-cars.js"; // (Round 23: the car missions)
 
 
 const _v = new THREE.Vector3();
@@ -225,6 +227,8 @@ export class MissionDirector {
     if (m.event === "meteors") this._fxMeteors(dt);
     if (m.event === "boss") this._fxBoss(dt);
     if (ZONE_EVENTS.has(m.event)) this._fxZones(dt);
+    if (m.event === "car") carMissionFrame(this, dt); // (Round 23)
+    if (this.mission !== m) return;
     this.checkT -= dt;
     if (this.checkT > 0) {
       this._refreshTarget();
@@ -373,6 +377,10 @@ export class MissionDirector {
       case "colossus":
         colossusMission(this);
         break;
+      // (Round 23) The car missions (js/mission-cars.js).
+      case "car":
+        carMission(this);
+        break;
       default:
         this.target = null;
     }
@@ -380,6 +388,7 @@ export class MissionDirector {
 
   // Leftovers of the previous mission's set-up go (or stay, if harmless).
   _cleanup() {
+    carCleanup(this); // (Round 23: the ramp, the gate, the gunships)
     colossusCleanup(this); // (Round 21: the colossi still standing go)
     if (this.sky) this.sky.timeScale = 1;
     this._warping = false;
@@ -1636,6 +1645,10 @@ export class MissionDirector {
   // The landing parties' kinds, by the place's tier: greens first, then grays, then brutes and blues.
   _waveKinds() {
     const t = this.mission?.tier ?? 1;
+    return waveRaces(this._waveBase(t), t); // (Round 23: a third of them the new races, by the tier's danger)
+  }
+
+  _waveBase(t) {
     if (t <= 1) return ["alien", "alien"];
     if (t === 2) return ["alien", "alien", "alien_gray"];
     if (t === 3) return ["alien_gray", "alien", "alien_gray"];

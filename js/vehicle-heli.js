@@ -47,6 +47,7 @@ import { WORLD_HEIGHT } from "./constants.js";
 import { discShape } from "./hitboxes.js";
 import { voice } from "./voice.js";
 import { isLava } from "./content/nature.js";
+import { cockpitEye, showCockpit } from "./cockpit.js"; // (Round 23)
 
 const G = 14; // gravity on the helicopter (blocks/s^2: the jets' too)
 const CENTER_Y = 1.7; // the fuselage's middle above the wheels (pos is the middle)
@@ -282,7 +283,7 @@ export class Heli extends Vehicle {
     this.mass = spec.mass;
     this.hitRadius = 4.2;
     this.enterRadius = 4.2;
-    this.cameraModes = ["chase", "gunner"];
+    this.cameraModes = ["chase", "gunner", "cockpit"]; // (Round 23: the pilot's seat, js/cockpit.js)
     this.q = new THREE.Quaternion();
     if (Array.isArray(data.pos)) this.pos.fromArray(data.pos);
     if (Number.isFinite(data.health)) this.health = Math.max(1, Math.min(this.maxHealth, data.health));
@@ -458,7 +459,7 @@ export class Heli extends Vehicle {
     const sens = 0.0022 * (mgr.mouseSensitivity ?? 0.6) * zoomK;
     this.lookYaw -= input.dx * sens;
     this.lookPitch = clamp(this.lookPitch - input.dy * sens * (mgr.invertY ? -1 : 1), -1.25, 0.6);
-    if (input.pressed.has("KeyV")) this.cameraMode = this.cameraMode ? 0 : 1;
+    if (input.pressed.has("KeyV")) this.cameraMode = this.cameraMode === 1 ? 0 : 1; // (Round 23: from the cockpit too)
     if (input.pressed.has("KeyX") || (input.wheel && Math.abs(input.wheel) > 0)) this._nextWeapon();
     for (const [code, w] of [["Digit1", "gun"], ["Digit2", "rockets"], ["Digit3", "missiles"]]) if (input.pressed.has(code)) this._selectWeapon(w);
     const fwd = (k.has("KeyW") ? 1 : 0) - (k.has("KeyS") ? 1 : 0);
@@ -1530,6 +1531,7 @@ export class Heli extends Vehicle {
 
   // From where the aim is taken: the chase camera, or the nose's sight.
   _viewOrigin(out) {
+    if (this.cameraMode === 2) return cockpitEye(this, out); // (Round 23)
     if (this.cameraMode === 1) {
       const s = this.layout.sensor || [0, 1.2, this.layout.seat[2] - 2.5];
       return this.toWorld(s[0], s[1] - 0.45, s[2] - 0.5, out);
@@ -1550,6 +1552,11 @@ export class Heli extends Vehicle {
     if (sight) {
       this._viewOrigin(camera.position);
       camera.quaternion.setFromEuler(_e.set(this.lookPitch, this.lookYaw, 0, "YXZ"));
+    } else if (this.cameraMode === 2) {
+      // (Round 23) The pilot's seat: the interior round the eye, the view where the mouse aims.
+      cockpitEye(this, camera.position);
+      camera.quaternion.setFromEuler(_e.set(this.lookPitch, this.lookYaw, 0, "YXZ"));
+      showCockpit(this, dt);
     } else {
       // Behind and above the helicopter, looking where the mouse aims (the
       // camera's pivot follows the airframe with a little lag).

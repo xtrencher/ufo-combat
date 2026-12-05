@@ -13,6 +13,8 @@
 // behavior (render distance, graphics preset and options, time of day) keep
 // hand-written rows in index.html and plug into the same group reset.
 
+import { SKINS } from "./skin-list.js"; // (Round 23)
+
 export const DIFFICULTIES = ["peaceful", "easy", "normal", "hard"];
 
 // Damage dealt to the player by creatures, per difficulty. Peaceful also
@@ -27,6 +29,7 @@ export const AUDIO_CATEGORIES = [
   ["player", "Player (hurt, splash)"],
   ["ui", "Menus and pickups"],
   ["voice", "Pilot voice"],
+  ["radio", "Car radio"], // (Round 23: js/radio.js, in any vehicle)
 ];
 
 // Tabs of the settings screen, in order. `page` is the tab's data-page
@@ -88,6 +91,8 @@ export const SCHEMA = [
   { key: "statsOverlay", group: "gameplay", type: "checkbox", label: "Stats on the HUD (UFOs shot down, play time)", def: false },
   // (Round 21) The mission chain: the next mission right after the last one, until stopped.
   { key: "missionChain", group: "gameplay", type: "checkbox", label: "Missions start one after another (no waiting)", def: true, hint: "A Missions world: the next mission starts about 3 seconds after the last one ends. Off: they stop (start one from the board, M). Shift+M stops or resumes them at any time." },
+  // (Round 23) The player's skin (js/skin-list.js; the picker with its preview: js/skin-picker.js).
+  { key: "skin", group: "gameplay", type: "select", label: "Player skin", choices: SKINS.map((k) => [k.id, k.name]), def: "default", sub: "Your look", hint: "How you look in the third-person views (P or F5 on foot), in a boat or a minecart, and to the other players online." },
 
   // ----- Weapons -----
   { key: "explosionScale.grenade", creativeOnly: true, id: "explosion-grenade", group: "weapons", type: "range", label: "Grenade blast size", min: 0.4, max: 2, step: 0.05, def: 1, fmt: times, static: true },
@@ -108,6 +113,7 @@ export const SCHEMA = [
   { key: "zombies.health", creativeOnly: true, group: "mobs", type: "range", label: "Zombie health", min: 0.25, max: 5, step: 0.25, def: 1, fmt: times },
   { key: "zombies.damage", creativeOnly: true, group: "mobs", type: "range", label: "Zombie damage", min: 0.25, max: 5, step: 0.25, def: 1, fmt: times },
   { key: "zombies.daylight", creativeOnly: true, group: "mobs", type: "checkbox", label: "Daylight zombies (spawn by day, don't burn)", def: false },
+  { key: "companion.spawns", group: "mobs", type: "checkbox", label: "Nori turns up on her own (by parked cars, in forests)", def: true, sub: "Companion", hint: "Off: she only comes when called (Creative's call-ins)." }, // (Round 23)
 
   // ----- UFOs -----
   { key: "ufos.activity", group: "ufos", creativeOnly: true, type: "range", label: "UFO activity", values: [0, 0.1, 0.25, 0.5, 1, 2, 4, 8, 16], min: 0, max: 16, def: 0.5, fmt: (v) => ACTIVITY_NAMES[[0, 0.1, 0.25, 0.5, 1, 2, 4, 8, 16].indexOf(v)] ?? times(v), hint: "From rare sightings to a sky full of them. Far more activity at night.", note: (v) => (v >= 8 ? "The sky will be full of UFOs: far ones are drawn simply and think less, but expect a heavier load." : "") },
@@ -119,6 +125,7 @@ export const SCHEMA = [
   { key: "ufos.sizes", group: "ufos", creativeOnly: true, advanced: true, type: "select", label: "Sizes", choices: [["small", "Mostly small"], ["balanced", "Balanced"], ["big", "More big ones and motherships"]], def: "balanced" },
   { key: "ufos.nightMultiplier", creativeOnly: true, group: "ufos", advanced: true, type: "range", label: "Night activity multiplier", min: 1, max: 6, step: 0.5, def: 3, fmt: times },
   { key: "ufos.toughness", creativeOnly: true, group: "ufos", advanced: true, type: "range", label: "Toughness", min: 0.25, max: 4, step: 0.25, def: 1, fmt: times },
+  { key: "ufos.swallow", group: "ufos", type: "select", label: "Swallowed by a UFO", choices: [["normal", "Sometimes"], ["always", "Every abduction"], ["never", "Never"]], def: "normal", hint: "An abduction sometimes wakes you up inside the ship instead (not in a world's first minutes)." }, // (Round 23: js/ufo-interior.js)
 
   // ----- Vehicles -----
   { key: "vehicles.ufoTopSpeed", creativeOnly: true, group: "vehicles", type: "range", label: "UFO top speed (blocks/s)", values: [20, 50, 100, 200, 300, 500, 800, 1200], min: 20, max: 1200, def: 300, fmt: int, sub: "Your UFO", hint: "The mouse wheel sets the cruising speed between the slowest and the top speed; Ctrl boosts it 3x.", note: (v) => (v >= 800 ? "Faster than the world can load: you'll outrun the terrain." : "") },
@@ -191,7 +198,7 @@ export const DEFAULT_SETTINGS = {
   // (Round 12) Automatic graphics (js/autotune.js): on for a new install,
   // off for good once the player picks their own; `level` is where it settled.
   autoGraphics: { on: true, level: 0 },
-  volume: { master: 0.15, voice: 1, blocks: 1, weapons: 1, creatures: 1, player: 1, ui: 1 },
+  volume: { master: 0.15, voice: 1, blocks: 1, weapons: 1, creatures: 1, player: 1, ui: 1, radio: 0.8 }, // (Round 23: radio)
   mods: true,
   fullscreen: false, // (Round 12: play fullscreen, applied on the next click into the game: fullscreen.js)
 };

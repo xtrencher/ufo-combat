@@ -54,6 +54,8 @@ import { potionId } from "./content/items-vanilla.js";
 import { WITHER_SKELETON_SKULL } from "./content/mobs-vanilla.js";
 import { DIMS, PORTAL_BLOCKS } from "./dim-registry.js";
 import * as NetherGen from "./dim-nether.js";
+import { ALIEN_SPECIES, ALIEN_MUZZLES, raceThink, raceFire } from "./alien-races.js"; // (Round 23)
+import { sheltered } from "./shelter.js"; // (Round 23)
 
 const VANILLA_BLAST_POWER = { creeper: 3, tnt: 4, ghast: 1, end_crystal: 6, end_respawn: 5 }; // (a Survival world's blasts: explosion(); Round 12: a ghast's fireball)
 
@@ -375,6 +377,8 @@ export const SPECIES = {
     speed: 0, maxDrop: 0, weight: 0, noBurn: true, fireproof: true, drops: [],
   },
 };
+// (Round 23) The new alien races (js/alien-races.js: their registry, ALIEN_RACES, and spawnAlien).
+Object.assign(SPECIES, ALIEN_SPECIES);
 
 // (Round 11) The game's own kinds as they are in a Survival world: vanilla
 // health, drops and experience, breeding food. (Missions worlds: SPECIES as is.)
@@ -663,6 +667,7 @@ const MUZZLES = {
   alien_red: { pivot: [6.5, 19, 0], reach: 17.5 },
   alien_blue: { pivot: [3.5, 17, 0], reach: 20 },
   guard: { pivot: [6, 22, 0], reach: 20 },
+  ...ALIEN_MUZZLES, // (Round 23)
 };
 const _mz = new THREE.Vector3();
 
@@ -1622,10 +1627,12 @@ export class MobManager {
     const p = this.player;
     // (Round 11) Invisible (a potion): seen only close by (vanilla: about 2 blocks).
     if (m && p.effectLevel?.("invisibility") > 0 && Math.hypot(p.position.x - m.pos.x, p.position.z - m.pos.z) > 2) return false;
+    if (sheltered(p)) return false; // (Round 23: inside a tank: left alone)
     return !p.dead && (!p.creative || !!m?.spec.alien);
   }
 
   _think(m, dt, dist = 0) {
+    if (m.brainFn) return m.brainFn(m, dt, dist); // (Round 23: a story's own mind, js/ufo-interior-crew.js)
     // (Round 11) The vanilla mobs with a mind of their own (creepers,
     // endermen, slimes, witches, iron golems).
     if (m.spec.brain) return this._brain(m, dt, dist);
@@ -1863,7 +1870,9 @@ export class MobManager {
     }
     m.headYaw += (headYaw - m.headYaw) * Math.min(1, dt * 6);
     m.headPitch += (headPitch - m.headPitch) * Math.min(1, dt * 6);
-    return { x: goalX, z: goalZ, speed, jump };
+    const out = { x: goalX, z: goalZ, speed, jump };
+    if (m.spec.race) raceThink(this, m, dt, out, dx, dz, distH); // (Round 23: a race's own moves, js/alien-races.js)
+    return out;
   }
 
   // ---------- (Round 11) The vanilla mobs' own minds ----------
@@ -1970,7 +1979,7 @@ export class MobManager {
   // A player this creature will go for: alive, not in Creative, within
   // `range` and 10 blocks up or down; or null.
   _foeInRange(m, t, range) {
-    if (!t || t.dead || t.gone || (t.creative && !m.spec.alien)) return null;
+    if (!t || t.dead || t.gone || (t.creative && !m.spec.alien) || sheltered(t)) return null; // (Round 23: sheltered: in a tank)
     const p = t.position;
     if (Math.abs(p.y - m.pos.y) > 10 || Math.hypot(p.x - m.pos.x, p.z - m.pos.z) > range) return null;
     return t;
@@ -2531,10 +2540,12 @@ export class MobManager {
     const ai = m.ai;
     if (m.revenge && (m.revenge.removed || m.revenge.dead || this.time > m.revengeUntil)) m.revenge = null;
     if (m.revenge) return m.revenge;
-    if (!m.spec.huntsVillagers) return null;
+    // (Round 23) ...and any monster that strikes up close, a companion (spec.prey) near it.
+    const near = this.preyOut && m.spec.hostile && m.spec.damage > 0;
+    if (!m.spec.huntsVillagers && !near) return null;
     if ((ai.preyT = (ai.preyT ?? 0) - dt) <= 0) {
       ai.preyT = 1 + Math.random() * 0.5;
-      ai.prey = this._nearestMob(m, 20, (o) => o.kind === "villager" && !o.net);
+      ai.prey = this._nearestMob(m, 20, (o) => ((m.spec.huntsVillagers && o.kind === "villager") || (o.spec.prey && !o.noPrey && o.pos.distanceToSquared(m.pos) < 196)) && !o.net);
     }
     return ai.prey && !ai.prey.removed && !ai.prey.dead ? ai.prey : null;
   }
@@ -3503,7 +3514,7 @@ export class MobManager {
   // Player `t` as a target of creature `m`: alive, here, not in Creative,
   // within `range` across; invisible, only up close.
   _mayTarget(m, t, range) {
-    if (!t || t.dead || t.gone || t.creative) return false;
+    if (!t || t.dead || t.gone || t.creative || sheltered(t)) return false; // (Round 23: sheltered: in a tank)
     const p = t.position;
     const d = Math.hypot(p.x - m.pos.x, p.z - m.pos.z);
     if (d > range) return false;
@@ -4706,6 +4717,7 @@ export class MobManager {
   // plasma ball that blasts a small hole where it lands.
   _shootLaser(m, follow = false) {
     if (!this.lasers) return;
+    if (m.spec.race && raceFire(this, m, follow)) return; // (Round 23: the new races' weapons, js/alien-races.js)
     const weapon = m.spec.weapon || "pistol";
     if ((weapon === "burst" || weapon === "rifle") && !follow) {
       m.burst = 2; // two more follow the first
@@ -5532,6 +5544,7 @@ export class MobManager {
           this._shootLaser(m, true);
         }
       }
+      if (m.spec.selfRun) return; // (Round 23) she runs herself (js/companion.js): only her clocks here
       const dist = Math.hypot(m.pos.x - p.x, m.pos.z - p.z);
       const drawDist = localDist ?? dist;
       // (Round 12) A fireball or a bullet in flight.

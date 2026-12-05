@@ -1,0 +1,8 @@
+Model Information:
+* title:	Chevrolet Corvette C8 Z06 Performance Package
+* source:	https://sketchfab.com/3d-models/chevrolet-corvette-c8-z06-performance-package-2e8fa3f002974a689cacefbf341de651
+* author:	RPMRender (https://sketchfab.com/RPMRender)
+
+Model License:
+* license type:	SKETCHFAB Standard (https://sketchfab.com/licenses)
+* requirements:	Under basic restrictions, use worldwide, on all types of media, commercially or not, and in all types of derivative works

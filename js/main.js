@@ -64,12 +64,15 @@ import { FighterHud } from "./fighter-hud.js";
 import { voice } from "./voice.js";
 import { EnemyJetManager } from "./enemy-jets.js";
 import { AirportManager } from "./airports.js";
+import { AirTraffic } from "./air-traffic.js"; // (Round 23)
+import { SquadDirector } from "./enemy-squads.js"; // (Round 23)
 import { Progress, MISSIONS, ACT_NAMES, rollLoot, rollArmorDrop, alienColour } from "./progression.js";
 import { MissionDirector } from "./missions.js";
 import { MissionBoard } from "./mission-board.js"; // (Round 16: the mission board replaces the classified run)
 import { renderBoard, trackerHtml } from "./mission-ui.js";
 import { installGround } from "./tanks.js"; // (Round 13: tanks, AA vehicles, missile launchers)
 import { installHelis, heliMissionId } from "./helis.js"; // (Round 14: the helicopters, the aliens' gunships)
+import { installCars } from "./cars.js"; // (Round 23: the Corvette, parked cars, the radio)
 import { SupplyCrates } from "./crates.js";
 import { NukeSystem } from "./nuke.js";
 import { HackSystem } from "./hacks.js"; // (Round 15)
@@ -95,6 +98,7 @@ import { oreXp, protectedDamage, nightVisionFactor } from "./survival.js";
 import { LIB } from "./content/base.js";
 import { shieldRaised, shieldInOffhand } from "./content/items-vanilla.js";
 import { DimensionManager, loadDimensionEdits, savedDimension, END_PLATFORM } from "./dimensions.js";
+import { UfoInterior } from "./ufo-interior.js"; // (Round 23: swallowed by a UFO)
 import { DIMS, scaleBetween } from "./dim-registry.js"; // (Round 18: the teleports)
 import { NetherPortals } from "./portal.js";
 import { NetherAtmosphere } from "./nether-fx.js";
@@ -110,6 +114,13 @@ import { WorldLock } from "./world-lock.js"; // (Round 17: one tab per world)
 import { StorageUI } from "./storage-ui.js"; // (Round 20: a full storage's warning, the saved worlds)
 import { ColossusManager, colossusAimTargets } from "./colossi.js"; // (Round 21: the giant horror creatures)
 import { ColossusSync } from "./net/colossi.js"; // (Round 21)
+import { installCompanion } from "./companion.js"; // (Round 23: Nori)
+import { CompanionSync } from "./net/companion.js"; // (Round 23)
+import { installCameraViews, isCameraKey, FOOT_VIEWS } from "./camera-views.js"; // (Round 23: P for the views, cockpits, skins)
+import { bindAlienRaces, ALIEN_RACES, ALIEN_RACE_LIST, spawnAlien, pickAlienRace } from "./alien-races.js"; // (Round 23: the alien races' registry)
+import { AlienSync } from "./net/aliens.js"; // (Round 23)
+import { WormManager, wormAimTargets } from "./worm.js"; // (Round 23: the giant worm)
+import { WormSync } from "./net/worm.js"; // (Round 23)
 
 // ---------- Seed ----------
 // ?seed=N opens that world. Without it, the last world played is loaded
@@ -566,7 +577,12 @@ mobs.lasers = lasers;
 // their parts (ufos.extras); the jets' missiles lock onto their weak points
 // (the adapter colossusAimTargets, vehicle-jet.js _lockables).
 const colossi = new ColossusManager({ scene, world, camera, effects, audio, ufos, vehicles, player, lasers });
-vehicles.extraLockables = () => colossusAimTargets(colossi);
+// (Round 23) The giant worm (js/worm.js): it uses the colossi's shared parts; its weak points lock on too.
+const worms = new WormManager({ scene, world, camera, effects, audio, ufos, vehicles, player, mobs, colossi });
+vehicles.extraLockables = () => [...colossusAimTargets(colossi), ...wormAimTargets(worms)]; // (Round 23: and the worm's)
+// (Round 23) The alien races (js/alien-races.js): their shots and sight lines; spawnAlien(race, pos) for missions and levels.
+const alienFx = bindAlienRaces(mobs, { scene, effects, audio, world, player, vehicles });
+const alienRaces = { ALIEN_RACES, list: ALIEN_RACE_LIST, spawnAlien, pickAlienRace, fx: alienFx };
 
 // UFOs: activity and the advanced options.
 for (const k of ["activity", "spawnChance", "maxCount", "aggression", "detection", "beamLift", "sizes", "nightMultiplier", "toughness"]) {
@@ -608,6 +624,9 @@ voice.attach({ audio, stats, ufos, listener: effects.listener });
 const airports = new AirportManager({ sites: world.terrain.sites, vehicles, world, player, mobs });
 // Enemy jets (patrolling neutral, hostile once provoked).
 const enemyJets = new EnemyJetManager({ vehicles, ufos, player, world });
+// (Round 23) Other aircraft: friendly traffic and wingmen (air-traffic.js), the enemy's squads (enemy-squads.js).
+const airTraffic = new AirTraffic({ scene, world, vehicles, airports, player });
+const squads = new SquadDirector({ enemyJets, vehicles, player });
 enemyJets.onDown = (jet, cause) => {
   // (Only the player's kills count: a jet shot down by a UFO it attacked isn't.)
   if (!jet.downedByOther) {
@@ -1018,7 +1037,8 @@ ufos.onShotDown = (u, byPlayer) => {
     lootFor("ufo", u.size, u.pos, { into: u.absorbed });
   }
 };
-ufos.onAbductPlayer = () => {
+ufos.onAbductPlayer = (u) => {
+  if (game.ufoInterior?.tryStart(u)) return; // (Round 23: sometimes they wake up inside the ship, js/ufo-interior.js)
   stats.add("abducted");
   player.damage(9999, "abducted", { pierce: true });
 };
@@ -1558,6 +1578,8 @@ vehicles.onExit = () => {
   player.syncCamera();
   playerDirty = true;
 };
+// (Round 23) P (or F5) for the views, the hints, the cockpits' upkeep, the skins.
+const cameraViews = installCameraViews({ player, vehicles, avatar, settingsPanel, getState: () => gameState });
 vehicles.onPilotKilled = (cause, v) => {
   // (Online: shot down by another player lately, or crashed while they were on your tail.)
   if (v.lastHitByPid && v.lastHitByPid !== net.pid && performance.now() - (v.lastHitByT ?? 0) < 12000) {
@@ -1805,12 +1827,20 @@ missionDirector.colossi = colossi;
 colossi.onStat = (k, n = 1) => stats.add(k, n);
 colossi.onMessage = (t, s) => (missionDirector.toast || toast)(t, s); // (online the host's go to everyone: js/net/coop.js wraps it)
 colossi.onLocalMessage = (t, s) => toast(t, s);
+// (Round 23) The worm: the mission's, and a rare roaming one in deserts and plains
+// (Survival or a Missions world, the Overworld, with UFOs about, no other mission running).
+missionDirector.worms = worms;
+worms.onStat = (k, n = 1) => stats.add(k, n);
+worms.activity = () => (ufos.enabled === false ? 0 : (ufos.config.activity ?? 0.5) / 0.5);
+worms.busy = () => !!(missionDirector.enabled && missionDirector.mission && missionDirector.mission.id !== "worm");
 // (Round 13) The ground war (js/tanks.js): enemy tanks, AA vehicles and missile launchers, the
 // bases' parked tanks, the shells and ballistic missiles. It runs right after the vehicles each frame.
 const ground = installGround({ scene, camera, world, player, vehicles, effects, audio, lasers, ufos, mobs, crates, stats, progress, missions: missionDirector, airports, toast, hud, mods });
 ground.voice = voice; // (Round 13: the pilot's callouts, js/voice.js)
 // (Round 14) The helicopters (js/helis.js): the aliens' gunships, ours parked at the airports and bases, locked until their mission.
 const helis = installHelis({ world, player, vehicles, crates, stats, progress, missions: missionDirector, airports, toast, mods });
+// (Round 23) The cars (js/cars.js, js/vehicle-car.js): parked Corvettes, the gauges, the drift score, the radio.
+const cars = installCars({ world, player, vehicles, audio, effects, stats, toast, missions: missionDirector, get mp() { return mp; }, net, get space() { return space; }, get gameState() { return gameState; } });
 // (Round 10) A mission's loot (the crash site's wreck): what a wreck of that
 // size gives, at the spot, for whoever gets there (online the host's items are everyone's).
 missionDirector.dropLoot = (kind, detail, at) => {
@@ -1867,6 +1897,7 @@ missionDirector.callJet = (type) => {
 };
 // (testFlags.noMissions: the older test suites check UFO features without the mission chain.)
 const testFlags = { noMissions: false };
+worms.testFlags = testFlags; // (Round 23: testFlags.noWorm, no roaming worm)
 // (Online Dogfight: no missions or supply drops while it lasts.)
 let survivalPaused = false;
 let progressOffAt = null; // (the mission stats when the chain went off)
@@ -2215,6 +2246,7 @@ function playerState() {
     ...dims.serialize(), // (Round 12) the dimension the player is in, the other dimensions' state
     ...space.serialize(), // (Round 15) the landing sites; mid-trip: back at the pad it left from
     end: endGame.serialize(), // (Round 12) the dragon's fight (js/dragon.js)
+    ...game.ufoInterior?.saveOverride(), // (Round 23: inside the swallowing UFO: saved on the ground where it happened)
   };
 }
 
@@ -3566,13 +3598,14 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   // F1 / F3 / F5 would otherwise open help, find, or reload the page.
-  if (e.code === "F1" || e.code === "F3" || e.code === "F5") {
+  // (Round 23) P changes the view as F5 does (F5 is a media key on many laptops).
+  if (e.code === "F1" || e.code === "F3" || e.code === "F5" || isCameraKey(e)) {
     e.preventDefault();
     if (gameState !== "playing" || e.repeat) return;
     if (e.code === "F1") toggleHud();
     else if (e.code === "F3") toggleDebug();
     else if (vehicles.active) toast(`Camera: ${vehicles.cycleCamera()}`, 1.2); // (Round 18: a passenger's cameras too)
-    else player.cycleCamera();
+    else toast(`Camera: ${FOOT_VIEWS[player.cycleCamera()]}`, 1.2); // (Round 23: say which)
     return;
   }
   if (gameState !== "playing") return;
@@ -3923,12 +3956,16 @@ const game = {
   nuke,
   enemyJets,
   airports,
+  airTraffic, // (Round 23)
+  squads, // (Round 23)
   vehicles,
   ufos,
   stats,
   progress,
   missions: missionDirector,
   colossi, // (Round 21)
+  alienRaces, // (Round 23)
+  worms, // (Round 23)
   crates,
   mods,
   settings,
@@ -3965,7 +4002,7 @@ const game = {
     // brought back on a rejoin; applyPlayerData puts them on the ground.)
     const air = vehicles.active || player.parachute || space.busy; // (Round 15: on a trip through space)
     const kept = mp.dogfight?.keptInventory;
-    return { inv: kept ? kept.slots : serializeInvWithCursor(), armor: kept ? kept.armor : inventory.serializeArmor(), modStash: mods.serialize(), sel: kept ? kept.sel : inventory.selected, health: player.dead ? MAX_HEALTH : player.health, absorb: player.dead ? 0 : player.absorption, pos: player.dead ? null : [round3(p.x), air ? null : round3(p.y), round3(p.z)], loadout: loadoutGiven, surv: vanillaRules() && !player.dead ? player.serializeSurvival() : undefined, bed: vanillaRules() ? sleep.serialize() : undefined, dim: dims.dim !== "overworld" ? dims.dim : undefined };
+    return { inv: kept ? kept.slots : serializeInvWithCursor(), armor: kept ? kept.armor : inventory.serializeArmor(), modStash: mods.serialize(), sel: kept ? kept.sel : inventory.selected, health: player.dead ? MAX_HEALTH : player.health, absorb: player.dead ? 0 : player.absorption, pos: player.dead ? null : [round3(p.x), air ? null : round3(p.y), round3(p.z)], loadout: loadoutGiven, surv: vanillaRules() && !player.dead ? player.serializeSurvival() : undefined, bed: vanillaRules() ? sleep.serialize() : undefined, dim: dims.dim !== "overworld" ? dims.dim : undefined, ...game.ufoInterior?.guestOverride() }; // (Round 23)
   },
   applyPlayerData(d) {
     if (!d || typeof d !== "object") return;
@@ -4180,6 +4217,8 @@ dims.onChange.push(() => {
   // beam with them. A guest's puppets go by DimSync, js/dimensions.js.)
   if (!ufos.puppets) ufos.clear();
   if ((world.dim ?? "overworld") !== "overworld") colossi.clear(); // (Round 21: they are the Overworld's)
+  alienFx.clear(); // (Round 23)
+  if ((world.dim ?? "overworld") !== "overworld") worms.clear(); // (Round 23)
   ufos.setEnabled(ufosHere() && (mods.enabled || planetHere()));
   ufos.arrive(); // (Round 18: a planet's first ships in sight soon after landing)
   refreshSurvivalSystems();
@@ -4194,6 +4233,12 @@ mp.addModule(new TransportSync(mp, transport));
 mp.addModule(new GroundSync(mp, ground)); // (Round 13: the ground war's shots, missiles and kills)
 mp.addModule(new HeliSync(mp, helis)); // (Round 14: the gunships' kills, a helicopter's flares)
 mp.addModule(new ColossusSync(mp, colossi)); // (Round 21: the host's colossi, a guest's hits)
+// (Round 23) Nori, a companion: H to interact, a Creative call-in, her setting (js/companion.js; online js/net/companion.js).
+const companion = installCompanion(game, { mp, transport: () => transport, interaction, settings, settingsPanel });
+game.companion = companion;
+mp.addModule(new CompanionSync(mp, companion));
+mp.addModule(new AlienSync(mp, alienFx)); // (Round 23: the alien races' shots)
+mp.addModule(new WormSync(mp, worms)); // (Round 23: the host's worm, a guest's hits)
 interaction.combat = transport.combat(mobs); // (hitting them, aiming at them)
 // (Round 12) The Nether: its portals (lit, broken, the way through and back), the respawn anchor, its biomes' fog and air.
 const netherPortals = new NetherPortals(game, dims);
@@ -4206,6 +4251,10 @@ game.endGame = endGame;
 // (Round 15) Space: the rocket's trip to orbit, the Moon and Mars, their skies and rules (js/space.js, js/rocket.js).
 const space = new SpaceSystem(game, { dims, mp, renderer });
 game.space = space;
+// (Round 23) Swallowed by a UFO: the story level inside the ship (js/ufo-interior.js).
+const ufoInterior = new UfoInterior(game, { dims, mp });
+ufoInterior.load(savedPlayer?.ufoInt);
+game.ufoInterior = ufoInterior;
 // (Round 12: the host's dimension the host's; another dimension the guest's who simulates it there, js/dimensions.js.)
 natureSim.fire.enabled = () => dims.simulatesWorld(); // (a guest's fires burn at the host; the results arrive as edits)
 redstone.enabled = () => dims.simulatesWorld(); // (a guest's levers and buttons reach the host as edits; the results come back as edits)
@@ -4247,6 +4296,7 @@ screens.onOpen["mp-lobby"] = ((prev) => () => {
 
 window.__ufo = window.__voxelands = {
   THREE,
+  companion, // (Round 23)
   get worldType() {
     return worldType();
   },
@@ -4295,13 +4345,18 @@ window.__ufo = window.__voxelands = {
   nuke,
   enemyJets,
   airports,
+  airTraffic, // (Round 23)
+  squads, // (Round 23)
   sites: world.terrain.sites,
   ground, // (Round 13)
   helis, // (Round 14)
+  cars, // (Round 23)
   progress,
   crates,
   missions: missionDirector,
   colossi, // (Round 21)
+  alienRaces, // (Round 23)
+  worms, // (Round 23)
   testFlags,
   MISSIONS,
   dropLoot,
@@ -4330,6 +4385,7 @@ window.__ufo = window.__voxelands = {
   hud,
   held,
   avatar,
+  cameraViews, // (Round 23)
   xp,
   sleep,
   settings,
@@ -4671,7 +4727,7 @@ function updateHints(dt) {
   else if (v?.type === "ufo") hint("ufo", "WASD + Space/Shift fly, wheel: speed. LMB: the ship's weapon, hold RMB: beam, hold R: streak.", 6);
   else if (v?.type === "heli") hint("heli", "Wait for the rotor, then Space lifts off. W/S tilt, A/D turn, Q/E sidestep; the mouse aims. LMB gun, RMB rockets, X: Hellfires, C flares.", 7);
   if (!v && ufos.lastHum < 260) hint("ufo-sighted", "A UFO! If its blue beam catches you, run out of the light (or shoot it down).", 5);
-  if (!v && mobs.countKind("alien") > 0) hint("aliens", "Aliens! Their lasers hurt: keep moving, and hit back (bow, sword, or better).", 5);
+  if (!v && mobs.countKind("alien") > 0 && !ufoInterior.active) hint("aliens", "Aliens! Their lasers hurt: keep moving, and hit back (bow, sword, or better).", 5); // (Round 23: not the ship's crew)
   if (!v && itemInfo(inventory.selectedStack?.id)?.weapon?.kind === "bow") hint("bow", "The bow: hold right click to draw (a full draw in a second), let go to shoot. Arrows drop with distance.", 5);
   if (!v && itemInfo(inventory.selectedStack?.id)?.armor) hint("armor", "Armor: right click to put it on (or drag it into an armor slot in the inventory). It turns away a share of the damage.", 6);
   const wk = itemInfo(inventory.selectedStack?.id)?.weapon?.kind;
@@ -4840,8 +4896,10 @@ function simulate(dt, frameTime) {
     vehicles.update(dt);
     if (missionsHere()) {
       enemyJets.update(dt);
+      squads.update(dt); // (Round 23)
       airports.update(dt);
     }
+    airTraffic.update(dt, missionsHere()); // (Round 23: off, and cleared, away from the overworld)
     crates.update(dt);
     furnaces.update(dt);
     brewing.update(dt); // (Round 11)
@@ -4856,6 +4914,8 @@ function simulate(dt, frameTime) {
     weapons.fairBullets = mp.active && mp.pvpAllowed();
     ufos.update(dt);
     colossi.update(dt); // (Round 21)
+    alienFx.update(dt); // (Round 23)
+    worms.update(dt); // (Round 23)
     nuke.update(dt, vehicles.active ? camera.position : player.getEyePosition(), sky.daylight);
     effects.listener.copy(vehicles.active ? camera.position : player.getEyePosition());
     effects.update(dt);
@@ -4958,11 +5018,13 @@ function simulate(dt, frameTime) {
   // (Round 12: lit where the body stands, not at the third-person camera; the armor, the off hand, eating.)
   avatar.update(dt, player, player.thirdPerson ? world.lightAt(player.position.x, player.position.y + 1, player.position.z) : heldLight, { visible: player.thirdPerson && gameState !== "start" && !vehicles.active && !player.sleeping, swing: held.swingProgress, heldId: inventory.selectedStack?.id ?? 0, bowDraw: held.bowDraw, shots: held.shots ?? 0, armor: inventory.armor, offhandId: inventory.offhand?.id ?? 0, eating: interaction.eating > 0 });
   transport.poseAvatar(avatar); // (Round 12: seated in a boat or a minecart)
+  companion.update(dt, running && gameState !== "start"); // (Round 23: Nori, after the avatar: she rides on its back)
   updateDebug(dt, frameTime);
   endGame.update(dt); // (Round 12: the End's fight, the portals' starfield, eyes of ender)
   dims.update(dt); // (Round 12: portals, a travel's arrival)
   updateTeleportCarry(); // (Round 18: a vehicle that went along with a teleport)
   space.update(dt); // (Round 15: the rocket's trip, the planets' skies and air)
+  ufoInterior.update(dt, running && gameState === "playing"); // (Round 23)
   netherPortals.update(dt); // (Round 12: the nether portals, js/portal.js)
   netherAir.update(dt);
   mp.update(dt);
@@ -5008,6 +5070,7 @@ function animate() {
 const hacks = new HackSystem({ player, world, scene, camera, effects, weapons, interaction, mobs, ufos, vehicles, nuke, sky, audio, avatar, mp, net, seed: SEED, getState: () => gameState, toast, sendTime: () => mp.active && net.isHost && net.broadcast({ t: "time", time: sky.time, scale: sky.timeScale ?? 1, locked: !!sky.locked, ts: net.time }) });
 new HacksUI(hacks, { openScreen, screens, audio });
 window.__voxelands.hacks = hacks;
+window.__voxelands.ufoInterior = ufoInterior; // (Round 23: the tests' handle)
 
 // Vehicles last: the player may have saved while seated in one.
 if (savedPlayer?.vehicles) vehicles.load(savedPlayer.vehicles);

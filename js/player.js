@@ -989,7 +989,7 @@ export class Player {
     else if (this.inLava) speed = LAVA_SPEED;
     else if (this.sneaking) speed = SNEAK_SPEED;
     else speed = this.sprinting ? SPRINT_SPEED : WALK_SPEED;
-    if (!this.flying) speed *= this._speedMul * (web ? 0.25 : 1) * this._floorSpeed * H.speedMul * (this.size === 1 ? 1 : Math.sqrt(this.size));
+    if (!this.flying) speed *= this._speedMul * (web ? 0.25 : 1) * this._floorSpeed * H.speedMul * (this.carryMul ?? 1) * (this.size === 1 ? 1 : Math.sqrt(this.size)); // (Round 23: carryMul, a piggyback)
     if (using) speed *= 0.2;
     let walkX = worldX * speed;
     let walkZ = worldZ * speed;

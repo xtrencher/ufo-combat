@@ -27,6 +27,19 @@ export const CRATE_WEAPONS = [
   [ITEM.AIRSTRIKE, 4],
 ];
 
+// (Round 23) The player: "it's very hard to get the bazooka from the supply
+// drop". Besides its standard weapon (the earliest one missing, as before),
+// a crate from tier 1 on often holds a strong one too: the bazooka (the
+// rocket launcher) from tier 1 (it was tier 3, after four other weapons
+// one crate at a time), the airstrike designator from tier 2 (was 4).
+// [id, the tier it can come at]; the chance by tier (CRATE_STRONG_CHANCE;
+// more once the crate has no standard weapon left to give).
+export const CRATE_STRONG = [
+  [ITEM.BAZOOKA, 1],
+  [ITEM.AIRSTRIKE, 2],
+];
+export const CRATE_STRONG_CHANCE = [0, 0.45, 0.55, 0.6, 0.65, 0.7];
+
 // Alien weapons, weakest first: [id, tier, the alien kind that carries it].
 // An alien drops the weakest one you don't have yet, if its kind is at least
 // as strong as that weapon's carrier and the chain has reached its tier.
@@ -1176,6 +1189,10 @@ export function rollLoot(kind, detail, tier, owned, rand = Math.random) {
       // A standard weapon (always, if one is left), golden apples, sometimes a tool.
       const w = pickCrateWeapon(tier, have, rand);
       if (w != null) add(w, 1);
+      // (Round 23) Often a strong weapon too (the bazooka first), see CRATE_STRONG.
+      const strong = CRATE_STRONG.filter(([id, t]) => t <= tier && !have.has(id));
+      const chance = (CRATE_STRONG_CHANCE[Math.min(tier, MAX_TIER)] ?? 0) * (w == null ? 1.4 : 1);
+      if (strong.length && rand() < chance) add(strong[0][0], 1);
       add(ITEM.GOLDEN_APPLE, 1 + Math.floor(rand() * (1 + Math.min(2, tier))));
       if (rand() < 0.5) add(pickTool(tier + 1, have, rand), 1);
       add(food(), 2 + Math.floor(rand() * 3));

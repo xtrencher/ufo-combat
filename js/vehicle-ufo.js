@@ -32,6 +32,7 @@ import { WORLD_HEIGHT, CHUNK_SIZE } from "./constants.js";
 import { pickUfoStyle } from "./ufos.js";
 import { tileSpan } from "./lod-mesher.js";
 import { discShape, hullContact } from "./hitboxes.js";
+import { ufoCockpitCamera } from "./ufo-cockpit.js"; // (Round 23)
 
 export const UFO_SPEED_DEFAULTS = { minSpeed: 2, maxSpeed: 300, ghost: false, beamBlocks: true };
 // (Round 16) Hooks for a ship with more to it (js/warp-saucer.js: the Warp
@@ -154,7 +155,7 @@ export class PilotUfo extends Vehicle {
     this.wreck = !!data.wreck;
     this.unusable = this.wreck;
     if (this.wreck) this.model.setCharred(true);
-    this.cameraModes = ["chase", "far", "belly"];
+    this.cameraModes = ["chase", "cockpit", "far", "belly"]; // (Round 23: the bridge, js/ufo-cockpit.js)
     if (Array.isArray(data.pos)) this.pos.fromArray(data.pos);
     else if (data.pos) this.pos.copy(data.pos);
     this.yaw = Number(data.yaw) || 0;
@@ -1631,7 +1632,7 @@ export class PilotUfo extends Vehicle {
         ["B", "Superweapon: vertical laser (it carves a trench as the ship moves)"],
         ["G", "Ghost mode on / off"],
         ["F", "Get out"],
-        ["F5", "Camera: chase / far / belly"],
+        ["F5", "Camera: chase / cockpit / far / belly"],
         ["I", "This panel"],
       ],
     };
@@ -1727,6 +1728,7 @@ export class PilotUfo extends Vehicle {
 
   updateCamera(camera, dt) {
     const mode = this.cameraModes[this.cameraMode];
+    if (mode === "cockpit") return ufoCockpitCamera(this, camera, dt); // (Round 23: first person, from the bridge)
     const view = this._viewDir(_v);
     camera.rotation.order = "YXZ";
     if (mode === "belly") {
