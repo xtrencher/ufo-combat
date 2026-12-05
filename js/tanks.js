@@ -59,7 +59,9 @@ const YARD_FAR = 850;
 const YARD_MAX = { low: 8, high: 16 };
 
 // Enemy shells: lighter than the players' (fair on foot), but they look the part.
-export const ENEMY_SHELL = { damage: 38, ufoDamage: 0, radius: 2, look: 7.5 };
+// (Round 23: speedK: the players' guns' muzzle speed doubled; the AI's
+// shells keep the old speed, so they can still be seen coming and dodged.)
+export const ENEMY_SHELL = { damage: 38, ufoDamage: 0, radius: 2, look: 7.5, speedK: 0.5 };
 // The AA vehicle's numbers. (Round 20.B: faster with the tanks, 9 -> 11.)
 export const AA_SPEC = { id: "aa", name: "AA vehicle", paint: "enemy", maxHealth: 280, speed: 11, reverse: 4.8, accel: 3.6, brake: 10, turn: 0.6, traverse: 1.6, elev: 1.2, minPitch: -0.05, maxPitch: 1.35, reload: 0, shellSpeed: 380, mass: 4 };
 
@@ -140,6 +142,11 @@ export class EnemyTank extends EnemyMixin(Tank) {
 
   _foes() {
     return this.manager.ground?.foes() || [this.manager.player];
+  }
+
+  // (Round 23) Its shells' speed: the old one (see ENEMY_SHELL.speedK).
+  get shellSpeed() {
+    return Math.round((this.spec.shellSpeed ?? 240) * ENEMY_SHELL.speedK);
   }
 
   // Can it see p from its turret (the ground, smoke)?
@@ -235,7 +242,7 @@ export class EnemyTank extends EnemyMixin(Tank) {
     ai.reload -= dt;
     if (foe && dist < ENGAGE) {
       const lead = foeVel(foe);
-      const tof = dist / this.spec.shellSpeed;
+      const tof = dist / this.shellSpeed;
       const aim = _w.copy(fp).addScaledVector(lead, tof * 0.55);
       const want = this._aimAt(aim, this._want || (this._want = new THREE.Vector3())); // (fireGun copies it)
       const err = this._traverse(dt, want);
@@ -256,7 +263,7 @@ export class EnemyTank extends EnemyMixin(Tank) {
           want.x += rand(-spread, spread);
           want.y += rand(-spread, spread) * 0.6;
           want.z += rand(-spread, spread);
-          this.fireGun({ dir: want.normalize(), cause: "enemyshell", damage: ENEMY_SHELL.damage, ufoDamage: 0, radius: ENEMY_SHELL.radius, look: ENEMY_SHELL.look, player: false, foes: () => this._foes(), reload: 0 });
+          this.fireGun({ dir: want.normalize(), cause: "enemyshell", damage: ENEMY_SHELL.damage, ufoDamage: 0, radius: ENEMY_SHELL.radius, look: ENEMY_SHELL.look, player: false, foes: () => this._foes(), reload: 0, speed: this.shellSpeed });
         }
       } else ai.settleT = Math.max(0, ai.settleT - dt);
     } else {

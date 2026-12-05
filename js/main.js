@@ -64,6 +64,8 @@ import { FighterHud } from "./fighter-hud.js";
 import { voice } from "./voice.js";
 import { EnemyJetManager } from "./enemy-jets.js";
 import { AirportManager } from "./airports.js";
+import { AirTraffic } from "./air-traffic.js"; // (Round 23)
+import { SquadDirector } from "./enemy-squads.js"; // (Round 23)
 import { Progress, MISSIONS, ACT_NAMES, rollLoot, rollArmorDrop, alienColour } from "./progression.js";
 import { MissionDirector } from "./missions.js";
 import { MissionBoard } from "./mission-board.js"; // (Round 16: the mission board replaces the classified run)
@@ -608,6 +610,9 @@ voice.attach({ audio, stats, ufos, listener: effects.listener });
 const airports = new AirportManager({ sites: world.terrain.sites, vehicles, world, player, mobs });
 // Enemy jets (patrolling neutral, hostile once provoked).
 const enemyJets = new EnemyJetManager({ vehicles, ufos, player, world });
+// (Round 23) Other aircraft: friendly traffic and wingmen (air-traffic.js), the enemy's squads (enemy-squads.js).
+const airTraffic = new AirTraffic({ scene, world, vehicles, airports, player });
+const squads = new SquadDirector({ enemyJets, vehicles, player });
 enemyJets.onDown = (jet, cause) => {
   // (Only the player's kills count: a jet shot down by a UFO it attacked isn't.)
   if (!jet.downedByOther) {
@@ -3923,6 +3928,8 @@ const game = {
   nuke,
   enemyJets,
   airports,
+  airTraffic, // (Round 23)
+  squads, // (Round 23)
   vehicles,
   ufos,
   stats,
@@ -4295,6 +4302,8 @@ window.__ufo = window.__voxelands = {
   nuke,
   enemyJets,
   airports,
+  airTraffic, // (Round 23)
+  squads, // (Round 23)
   sites: world.terrain.sites,
   ground, // (Round 13)
   helis, // (Round 14)
@@ -4840,8 +4849,10 @@ function simulate(dt, frameTime) {
     vehicles.update(dt);
     if (missionsHere()) {
       enemyJets.update(dt);
+      squads.update(dt); // (Round 23)
       airports.update(dt);
     }
+    airTraffic.update(dt, missionsHere()); // (Round 23: off, and cleared, away from the overworld)
     crates.update(dt);
     furnaces.update(dt);
     brewing.update(dt); // (Round 11)

@@ -3,6 +3,7 @@
 // from far away. Walk up to it to open it: a standard weapon you don't have
 // yet (pistol, grenades, machine gun, sniper rifle, bazooka,
 // airstrike: by tier), golden apples (extra hearts), sometimes a tool, food.
+// (Round 23: often the bazooka or the airstrike designator besides.)
 // Crates are not saved (a reload just starts the wait for the next one).
 import * as THREE from "three";
 import { rollLoot } from "./progression.js";
@@ -10,8 +11,10 @@ import { itemInfo } from "./items.js";
 import { SEA_LEVEL } from "./constants.js";
 import { IS_SOLID, IS_WET } from "./blocks.js";
 
-const FIRST_DELAY = [50, 80]; // seconds after starting a Survival game until the first crate
-const INTERVAL = [95, 165]; // between crates (Round 6: about twice as often, so the standard weapons arrive in time)
+// (Round 23: the player wanted weapons sooner: drops a bit more often, 50-80 -> 35-60 s and
+// 95-165 -> 70-120 s; and a crate often holds a strong weapon too: progression.js CRATE_STRONG.)
+export const FIRST_DELAY = [35, 60]; // seconds after starting a Survival game until the first crate
+export const INTERVAL = [70, 120]; // between crates (Round 6: about twice as often, so the standard weapons arrive in time)
 const FALL_SPEED = 5.5;
 const OPEN_REACH = 2.8;
 const LIFETIME = 900;
