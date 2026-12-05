@@ -54,6 +54,7 @@ import { potionId } from "./content/items-vanilla.js";
 import { WITHER_SKELETON_SKULL } from "./content/mobs-vanilla.js";
 import { DIMS, PORTAL_BLOCKS } from "./dim-registry.js";
 import * as NetherGen from "./dim-nether.js";
+import { ALIEN_SPECIES, ALIEN_MUZZLES, raceThink, raceFire } from "./alien-races.js"; // (Round 23)
 
 const VANILLA_BLAST_POWER = { creeper: 3, tnt: 4, ghast: 1, end_crystal: 6, end_respawn: 5 }; // (a Survival world's blasts: explosion(); Round 12: a ghast's fireball)
 
@@ -375,6 +376,8 @@ export const SPECIES = {
     speed: 0, maxDrop: 0, weight: 0, noBurn: true, fireproof: true, drops: [],
   },
 };
+// (Round 23) The new alien races (js/alien-races.js: their registry, ALIEN_RACES, and spawnAlien).
+Object.assign(SPECIES, ALIEN_SPECIES);
 
 // (Round 11) The game's own kinds as they are in a Survival world: vanilla
 // health, drops and experience, breeding food. (Missions worlds: SPECIES as is.)
@@ -663,6 +666,7 @@ const MUZZLES = {
   alien_red: { pivot: [6.5, 19, 0], reach: 17.5 },
   alien_blue: { pivot: [3.5, 17, 0], reach: 20 },
   guard: { pivot: [6, 22, 0], reach: 20 },
+  ...ALIEN_MUZZLES, // (Round 23)
 };
 const _mz = new THREE.Vector3();
 
@@ -1863,7 +1867,9 @@ export class MobManager {
     }
     m.headYaw += (headYaw - m.headYaw) * Math.min(1, dt * 6);
     m.headPitch += (headPitch - m.headPitch) * Math.min(1, dt * 6);
-    return { x: goalX, z: goalZ, speed, jump };
+    const out = { x: goalX, z: goalZ, speed, jump };
+    if (m.spec.race) raceThink(this, m, dt, out, dx, dz, distH); // (Round 23: a race's own moves, js/alien-races.js)
+    return out;
   }
 
   // ---------- (Round 11) The vanilla mobs' own minds ----------
@@ -4706,6 +4712,7 @@ export class MobManager {
   // plasma ball that blasts a small hole where it lands.
   _shootLaser(m, follow = false) {
     if (!this.lasers) return;
+    if (m.spec.race && raceFire(this, m, follow)) return; // (Round 23: the new races' weapons, js/alien-races.js)
     const weapon = m.spec.weapon || "pistol";
     if ((weapon === "burst" || weapon === "rifle") && !follow) {
       m.burst = 2; // two more follow the first

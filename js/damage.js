@@ -208,6 +208,17 @@ export const DEATH_MESSAGES = {
   // (Round 21) The colossi (js/colossi.js).
   colossus: "Torn apart by a colossus",
   colossus_fall: "Flung by a colossus",
+  // (Round 23) The new alien races (js/alien-races.js) and the worm (js/worm.js).
+  alien_seer: "Sniped by a Seer",
+  alien_brute: "Run down by a Juggernaut",
+  alien_jelly: "Seared by a Medusoid's orb",
+  alien_skitter: "Dissolved by a Skitterer's acid",
+  alien_saurian: "Shot by a Saurian trooper",
+  alien_saurian_plasma: "Blown up by a Saurian's grenade",
+  alien_saurian_plasma_fall: "Blown off your feet by a Saurian's grenade",
+  alien_golem: "Shredded by a crystal golem",
+  worm: "Swallowed by the burrowing worm",
+  worm_fall: "Thrown by the burrowing worm",
 };
 
 // A pilot whose aircraft was destroyed: the cause that names what did it.

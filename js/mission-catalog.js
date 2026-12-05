@@ -55,6 +55,7 @@ for (const e of [
   ["watcherEyes", "Watcher eyes put out"],
   ["parasitesDown", "Parasites shot down"],
   ["weakPointsDown", "Colossus weak points destroyed"],
+  ["wormDown", "Giant worms killed"], // (Round 23)
 ]) if (!STAT_LABELS.some(([k]) => k === e[0])) STAT_LABELS.push(e);
 
 const R = (sizes, health, damage, aggression, max, rate, crew = { alien: 1 }) => ({ sizes, health, damage, aggression, max, rate, crew });
@@ -169,6 +170,23 @@ registerMission({
   sky: { max: 0, rate: 0 },
 });
 
+// (Round 23) The giant worm (js/worm.js; its mission's set-up in js/mission-colossi.js).
+registerMission({
+  id: "worm",
+  title: "The Worm",
+  text: "Something three hundred blocks long is swimming under the ground: watch for the earth heaving over it. When the ground splits in a red ring it is coming up: get clear, it swallows what stands there. Its hide is armour. Shoot its THROAT while the mouth is open and the six glowing VENTS on its flanks while they are out of the ground; a vent destroyed or a hard hit in the throat stuns it, lying on the surface (double damage). A jet is called in and a tank waits for you. Hurt, it rears up and spits acid; enraged, it leaps at low aircraft.",
+  objectives: [{ stat: "wormDown", goal: 1, label: "The Worm killed" }],
+  event: "colossus",
+  colossi: [],
+  worm: true,
+  jetType: "f22",
+  act: [3, 4], optional: true,
+  twists: { 1: "It swims faster.", 2: "It starts closer.", 3: "A tougher one." },
+  tier: 4,
+  rules: MID_SKY,
+  sky: COLOSSUS_SKY,
+});
+
 // ---------- Categories and tiers ----------
 
 export const CATEGORIES = [
@@ -261,6 +279,7 @@ export const BOARD = [
   { id: "watcher", cat: "colossus", tier: 2, vehicle: "jet", limit: 900, bonus: 2, brief: "Blind the Watcher: put out its seven eyes." },
   { id: "nest", cat: "colossus", tier: 2, vehicle: "jet", limit: 900, bonus: 2, brief: "Kill the Hive Mother and shoot down its parasite swarm." },
   { id: "colossi", cat: "colossus", tier: 3, vehicle: "jet", limit: 1320, bonus: 5, brief: "Two colossi at once." },
+  { id: "worm", cat: "colossus", tier: 2, vehicle: "jet", limit: 960, bonus: 2, brief: "A giant worm under the plains: kill it from a jet or a tank." }, // (Round 23)
 ];
 export const BOARD_BY_ID = new Map(BOARD.map((e) => [e.id, e]));
 
@@ -277,7 +296,8 @@ export const AUTO_ORDER = [
   // (Round 21: the colossi early: Long Legs the eighth, right after the first jet mission)
   "skeleton", "supply", "landing", "first_contact", "scout_hunter", "tank_battle", "touchdown", "long_legs", "air_cav", "air_raid", "dogfight", "village", "evac",
   // Veteran
-  "patrol", "escort", "watcher", "air_superiority", "salvage", "medevac", "long_night", "nest", "hold_line", "stop_launch", "convoy", "abductors", "gunship_hunt", "hunted", "grays", "air_defense", "rescue", "crash_site", "big_game",
+  // (Round 23: The Worm after Salvage)
+  "patrol", "escort", "watcher", "air_superiority", "salvage", "worm", "medevac", "long_night", "nest", "hold_line", "stop_launch", "convoy", "abductors", "gunship_hunt", "hunted", "grays", "air_defense", "rescue", "crash_site", "big_game",
   // Elite
   "reds", "base_assault", "scramble", "colossi", "sabotage", "airport_defense", "fortress", "steal", "sunburn", "swarm", "titan", "overlord", "armada",
 ];

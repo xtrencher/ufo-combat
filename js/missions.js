@@ -14,6 +14,7 @@ import { dayLength } from "./sky.js";
 import { summonTank } from "./vehicle-tank.js";
 import { placeHeli } from "./vehicle-heli.js"; // (Round 14)
 import { colossusMission, colossusCleanup } from "./mission-colossi.js"; // (Round 21: the colossi)
+import { waveRaces } from "./alien-races.js"; // (Round 23: the new alien races in the landing parties)
 
 
 const _v = new THREE.Vector3();
@@ -1636,6 +1637,10 @@ export class MissionDirector {
   // The landing parties' kinds, by the place's tier: greens first, then grays, then brutes and blues.
   _waveKinds() {
     const t = this.mission?.tier ?? 1;
+    return waveRaces(this._waveBase(t), t); // (Round 23: a third of them the new races, by the tier's danger)
+  }
+
+  _waveBase(t) {
     if (t <= 1) return ["alien", "alien"];
     if (t === 2) return ["alien", "alien", "alien_gray"];
     if (t === 3) return ["alien_gray", "alien", "alien_gray"];
