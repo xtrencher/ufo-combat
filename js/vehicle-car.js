@@ -9,7 +9,7 @@
 // Driving: js/car-physics.js (the engine, the gearbox, the tyres). W
 // throttle, S brake (held at a standstill: reverse), A / D steer, Space the
 // handbrake (drifts), Shift the nitro, R puts it back on its wheels, H the
-// horn, F5 the camera (chase, far chase, cockpit, bumper), the mouse looks
+// horn, P / F5 the camera (chase, far chase, cockpit, bumper), the mouse looks
 // round (it comes back by itself). Here: the height (each wheel on its own
 // block column, a one-block step is climbed with a jolt, a ramp throws it
 // in the air), the walls (more than a block up stops it, with damage by the
@@ -95,6 +95,7 @@ const _m4 = new THREE.Matrix4();
 const _bo = new THREE.Vector3();
 const _bd = new THREE.Vector3();
 const _sb = new THREE.Vector3();
+const _rs = new THREE.Vector3(); // (riderSeat)
 
 function clamp(v, a, b) {
   return v < a ? a : v > b ? b : v;
@@ -728,6 +729,16 @@ export class Car extends Vehicle {
     return this.localToWorld(seat === 1 ? PASSENGER : [PASSENGER[0], PASSENGER[1], PASSENGER[2] + 0.9], out);
   }
 
+  // (js/camera-views.js) The player's own body sitting in the car in the
+  // third-person views: the hips' point of seat 0 (the driver) or 1 (the
+  // passenger) in the world, and the way the car faces (the player's yaw).
+  riderSeat(seat = 0) {
+    if (seat > 1) return null;
+    // (low: a blocky body is tall for this car; its head stays under the roof)
+    const w = this.localToWorld([seat === 1 ? 0.36 : -0.36, 0.15, 0.22], _rs);
+    return { x: w.x, y: w.y, z: w.z, yaw: this.yaw };
+  }
+
   forward(out = new THREE.Vector3()) {
     return out.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
   }
@@ -754,14 +765,16 @@ export class Car extends Vehicle {
     ];
   }
 
-  // The passenger seat's cushion (local) and the way it faces.
+  // The passenger seat (seat 1), local [x, y, z]: a seated player's feet, as
+  // seatPosition has it (the companion's cushion is 0.62 above: the car's
+  // seat is low, so the point is under the floor), facing forward.
   passengerSeatLocal() {
-    return { pos: [0.36, 0.38, 0.22], yaw: 0 };
+    return PASSENGER.slice();
   }
 
   // A pose (by name, or one of companionPoses) in the world: { pos, yaw, pitch }.
   poseWorld(name, out = new THREE.Vector3()) {
-    const p = typeof name === "string" ? (name === "seat" ? this.passengerSeatLocal() : this.companionPoses().find((q) => q.name === name)) : name;
+    const p = typeof name === "string" ? (name === "seat" ? { pos: this.passengerSeatLocal(), yaw: 0 } : this.companionPoses().find((q) => q.name === name)) : name;
     if (!p) return null;
     return { pos: this.localToWorld(p.pos, out), yaw: this.yaw + (p.yaw || 0), pitch: p.pitch || 0 };
   }
@@ -1380,7 +1393,7 @@ export class Car extends Vehicle {
     this.sleepT = 0;
     this.look = { yaw: 0, pitch: -0.12, idle: 9 };
     this.camYawS = this.yaw;
-    if (!this.manager.restoring) this.manager.onMessage?.(`${CAR_SPEC.name}: W/S drive, A/D steer, Space handbrake, Shift nitro, R recover, H horn, F5 view, , . / radio`);
+    if (!this.manager.restoring) this.manager.onMessage?.(`${CAR_SPEC.name}: W/S drive, A/D steer, Space handbrake, Shift nitro, R recover, H horn, P / F5 view, , . / radio`);
     carEvents.emit("enter", this, {});
   }
 
@@ -1475,7 +1488,7 @@ export class Car extends Vehicle {
       ],
       warning: this.flooded ? "Engine flooded: get out (F) and swim" : this.health / this.maxHealth < 0.2 ? "The engine is on fire: get out (F)!" : this.water > 0 ? "In the water: slow going" : "",
       health: this.health / this.maxHealth,
-      help: "W/S drive, A/D steer, Space handbrake, Shift nitro, R recover, H horn, F5 view, , . / radio, F get out",
+      help: "W/S drive, A/D steer, Space handbrake, Shift nitro, R recover, H horn, P / F5 view, , . / radio, F get out",
     };
   }
 
@@ -1499,7 +1512,7 @@ export class Car extends Vehicle {
         ["Shift", "Nitro (fills up again by itself)"],
         ["R", "Back on its wheels"],
         ["H", "Horn"],
-        ["F5", "Camera: chase, far chase, cockpit, bumper (the mouse looks round)"],
+        ["P / F5", "Camera: chase, far chase, cockpit, bumper (the mouse looks round)"],
         [". / ,", "Radio: next / previous station track"],
         ["/", "Radio on / off"],
         ["F", "Get out"],

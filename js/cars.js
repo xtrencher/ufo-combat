@@ -30,7 +30,7 @@ const CAR_CONTROLS = [
     ["Shift", "Nitro (blue flames; it refills by itself)"],
     ["R", "Back on its wheels (stuck or upside down)"],
     ["H", "Horn"],
-    ["F5", "Camera: chase, far chase, cockpit, bumper; the mouse looks round"],
+    ["P / F5", "Camera: chase, far chase, cockpit, bumper; the mouse looks round"],
     ["Parked cars", "Corvettes stand at villages, airports and by the roads, in random colours: walk up and press F. A second player gets in as the passenger"],
     ["Radio (any vehicle)", ". next track, , previous, / on and off. Volume: Settings > Audio > Car radio"],
     ["Credits", "Corvette C8 Z06 model by RPMRender (Sketchfab, Standard licence). Radio music: the game's own"],

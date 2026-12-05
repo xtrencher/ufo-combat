@@ -3117,3 +3117,61 @@ The owner: "Add other planes to the game."
   - Where two roads cross at different heights there is a step (the nearer one wins).
   - The first road tiles in a new region cost the main thread and each worker up to ~1 s. Sites far off dominate: about 14 airports' regions cost ~5 s in Node.
   - Roads only in Missions worlds; the far terrain draws them only up to 32-block cells; a few giant crests are broad high saddles (within a block over 11 x 11, but not tables).
+
+## Round 23.E: the Corvette C8 Z06, the radio, the car missions
+
+- **The model:** RPMRender's "Chevrolet Corvette C8 Z06" (Sketchfab Standard licence, credit in assets/models/corvette/license.txt and on the controls page).
+  - Cut to 53,235 triangles and 0.79 MB (meshopt): assets/models/corvette/corvette.glb.
+  - The wheels and calipers are split onto their own pivots; the paint is one marked material.
+  - 1 block = 1 m (4.63 m long).
+  - Loaded lazily, 4 s after the game is up or with the first car; a box stands in until then.
+- **The car:** js/vehicle-car.js (the vehicle, effects, cameras, net state) and js/car-physics.js (the engine and tyre sim, 120 Hz substeps).
+  - Torque/RPM curve, 8-speed automatic, handbrake drifts, weight transfer (pitch and roll), speed-sensitive steering.
+  - Collisions with walls, other vehicles and creatures; water floods it; wrecks burn.
+  - Synth V8, nitro, tyre smoke and skid marks, the gauge HUD.
+  - Cameras: chase, far chase, cockpit and bumper.
+  - Two seats online: the driver's machine runs the car and the passenger rides along.
+  - Measured: 0-100 km/h in 2.67 s, top speed 295 km/h, 100-0 km/h in 32.5 m.
+  - It drives over the generator-5 asphalt and its half slabs.
+- **Colours:** red, blue, black, white, yellow, orange, green and silver.
+  - One Creative item per colour (ids 904-911, js/content/cars.js).
+  - The pause menu's call-in ("Corvette") has a colour pick.
+  - Parked cars come in random colours. They stand at villages and airports, and by the roads using `world.roads.nearest` (generator 5). Without roads they use open ground.
+- **The radio (js/radio.js), in every vehicle:**
+  - `.` next track, `,` previous, `/` on/off.
+  - Shows "♪ Artist – Title".
+  - Volume: Settings > Audio > Car radio.
+  - The position in the track is kept for the session.
+  - Tracks are in assets/music/radio/: the user's own AI-generated music, with full rights.
+- **Car missions (js/mission-cars.js, a "Cars" tab on the board):**
+  - Hold my drink: a ramp and a big jump.
+  - Drift King: drift points.
+  - Delivery Rush: checkpoints against the clock.
+  - Getaway: reach a far airport while a gunship hunts the car.
+- **Hooks:**
+  - The companion (js/companion.js):
+    - `companionPoses()` returns `[{ name, pos: [x,y,z], yaw }]` for lean, hood, ground, wave and windshield.
+    - `passengerSeatLocal()` returns `[0.36, -0.2, 0.2]` (a seated player's feet; the cushion is 0.62 above).
+    - `poseWorld(name)`; `seats = 2`.
+  - The camera views (js/camera-views.js):
+    - `cameraModes`/`cameraMode`; P / F5 cycles.
+    - `riderSeat(seat)` returns the driver's or passenger's hips and the car's yaw, so the body shows seated in the third-person views.
+- **Net fix (js/net/session.js, 1 line):** the guest's first heartbeat tick now counts as a freeze, like a gap of over 3 s.
+  - Building a generator-5 world (the first road regions) can freeze a guest for 12 s or more between the welcome and its first tick.
+  - Its silent timeout then dropped the host ("LOST THE CONNECTION TO THE HOST").
+  - This also broke mp-tests' join on the merged tree.
+- **Shared files (small, marked Round 23):**
+  - js/main.js, index.html (the call-in button), js/missions.js, js/mission-catalog.js.
+  - js/settings.js (the radio volume), js/helis.js (`chaseSpeed`), js/content/index.js and ids.js.
+  - js/net/session.js; tools/r16-missions-tests.mjs (8 tabs).
+  - Not touched: js/build.json.
+- **Tests:** tools/r23-car-tests.mjs (ports 13000+; `--offline`, `--only=`, `--shots=dir`, `GAME_ROOT=`).
+- **Results:**
+  - r23-car 21/21 (20 offline, 1 online) with `--shots`, on the tree merged with round23d-terrain.
+  - mp-tests 23/23; unit-tests 73/73; r18-seats 11/11; r20-tanks 8/8; r16-missions 16/16.
+  - r17-ground `--node` 4/4; r21-colossus chaining 3/3.
+  - A 25 s autopilot drive along a generator-5 road at 70 km/h stayed within 1.1 m of the centre for 15 s and about 290 m, climbing 5 blocks over asphalt half slabs (3840-3843) without damage.
+- **Left open:**
+  - A guest's drift and jump stats count on the driver's machine only.
+  - The blocky body's head shows a little above the low roof in the chase view.
+  - One radio track is named after a real artist (Kean Dysso); it is included because the user says the music is theirs.

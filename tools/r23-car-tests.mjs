@@ -856,7 +856,7 @@ async function browserChecks() {
     assert(r.nitroMin < 0.75 && r.nitroBack > r.nitroMin, `nitro ${r.nitroMin} -> ${r.nitroBack}`);
   });
 
-  await browserCheck("the companion hooks: companionPoses() (lean, hood, ground, wave, windshield) round the car, passengerSeatLocal(); the passenger's seat follows the car", async () => {
+  await browserCheck("the companion hooks: companionPoses() (lean, hood, ground, wave, windshield) round the car, passengerSeatLocal(); the passenger's seat follows the car; riderSeat() and cameraModes for the camera views", async () => {
     const r = await run(page, (g, B) => {
       B.clear();
       const c = B.put(B.x0 + 0.5, B.y, B.z0 - 10, 0.7, "white");
@@ -870,12 +870,21 @@ async function browserChecks() {
       }
       const seat = c.passengerSeatLocal();
       const sw = c.passengerSeatWorld(1);
-      return { names, poses, world, seat, seatD: B.r(sw.distanceTo(c.pos)) };
+      // (js/camera-views.js: riderSeat(seat) -> the hips' point and the car's yaw, the body sitting in it)
+      const rs = [0, 1, 2].map((k) => c.riderSeat(k));
+      const rider = rs.map((q) => q && { dx: B.r(q.x - c.pos.x), dy: B.r(q.y - c.pos.y), dz: B.r(q.z - c.pos.z), yaw: B.r(q.yaw - c.yaw) });
+      return { names, poses, world, seat, seatD: B.r(sw.distanceTo(c.pos)), seats: c.seats, rider, modes: c.cameraModes, mode: c.cameraMode };
     });
     if (args.verbose) console.log(`        (${JSON.stringify(r)})`);
     for (const n of ["lean", "hood", "ground", "wave", "windshield"]) assert(r.names.includes(n), `pose ${n}: ${r.names}`);
     for (const [n, w] of Object.entries(r.world)) assert(w.d < 5 && w.dy > -0.5 && w.dy < 2.5, `pose ${n} at ${JSON.stringify(w)}`);
-    assert(Array.isArray(r.seat.pos) && r.seat.pos.length === 3 && Number.isFinite(r.seat.yaw) && r.seatD < 1.5, `the seat: ${JSON.stringify(r.seat)} ${r.seatD}`);
+    // (Nori's contract, js/companion.js: [x, y, z], a seated player's feet, on the right; two seats)
+    assert(Array.isArray(r.seat) && r.seat.length === 3 && r.seat.every(Number.isFinite) && r.seat[0] > 0.2 && r.seat[1] < 0.5 && r.seatD < 1.5, `the seat: ${JSON.stringify(r.seat)} ${r.seatD}`);
+    assert(r.seats >= 2, `seats: ${r.seats}`);
+    const [d0, d1, d2] = r.rider;
+    assert(d0 && d1 && !d2 && d0.dy > 0 && d0.dy < 0.7 && d1.dy > 0 && d1.dy < 0.7 && Math.hypot(d0.dx - d1.dx, d0.dz - d1.dz) > 0.5 && d0.yaw === 0, `riderSeat: ${JSON.stringify(r.rider)}`);
+    assert(Array.isArray(r.modes) && r.modes.includes("chase") && r.modes.includes("cockpit") && Number.isInteger(r.mode), `the camera modes: ${JSON.stringify(r.modes)} ${r.mode}`);
+    for (const p of r.poses) assert(Array.isArray(p.pos) && p.pos.length === 3 && Number.isFinite(p.yaw), `pose ${JSON.stringify(p)}`);
   });
 
   await browserCheck("save and load: the car comes back where it was, its colour, its health, its heading (a parked car never boarded isn't saved); seated: back in the seat", async () => {
@@ -986,12 +995,34 @@ async function browserChecks() {
     });
     assert(site.blocks > 30 && /ramp/i.test(site.target || ""), `the ramp: ${JSON.stringify(site)}`);
     await shot(page, "mission-hold-my-drink");
+    // (With screenshots: a stop high over the ramp for the picture, then on.)
+    if (SHOTS) {
+      await page.evaluate(
+        ([src]) => {
+          const g = window.__ufo;
+          const B = window.__r23;
+          const drive = new Function("g", "B", "keys", "secs", "probe", `return (${src})(g, B, keys, secs, probe);`);
+          const foot = g.missions.state.ramp.foot.y;
+          drive(g, B, ["KeyW", "ShiftLeft"], 9, (c) => (c.air && c.vy < 2 && c.pos.y - foot > 6) || g.progress.result);
+          // (held still in the air while the picture is taken: the page runs slowly here)
+          const c = g.vehicles.active;
+          window.__heldAir = c.update;
+          c.update = () => {};
+        },
+        [DRIVE_M]
+      );
+      await shot(page, "mission-hold-my-drink-airborne");
+    }
     const jump = await page.evaluate(
       ([src]) => {
         const g = window.__ufo;
         const B = window.__r23;
         const drive = new Function("g", "B", "keys", "secs", "probe", `return (${src})(g, B, keys, secs, probe);`);
         let air = 0;
+        if (window.__heldAir) {
+          delete g.vehicles.active.update; // (on its way again)
+          window.__heldAir = null;
+        }
         drive(g, B, ["KeyW", "ShiftLeft"], 9, (c) => {
           if (c.air) air += 1 / 60;
           return g.progress.result;
@@ -1276,7 +1307,14 @@ async function browserChecks() {
           g.player.velocity.set(0, 0, 0);
           const near = g.vehicles.nearestEnterable();
           if (near !== c) return `not near: ${near?.type}`;
-          return g.vehicles.toggle();
+          const pre = { creativeOnly: g.vehicles.creativeOnly, why: g.vehicles.canBoard?.(c) ?? null, row: g.mp.seats.rowOf(c), taken: g.mp.seats.takenByOther(c), creative: g.player.creative };
+          const msgs = [];
+          const om = g.vehicles.onMessage;
+          g.vehicles.onMessage = (m) => (msgs.push(m), om?.(m));
+          const ok = g.vehicles.toggle();
+          g.vehicles.onMessage = om;
+          // (A seat in a car someone drives is asked of the host: "Climbing in...", then the seat.)
+          return ok === true || msgs.some((m) => /Climbing in/.test(m)) ? true : JSON.stringify({ ok, pre, msgs });
         }, id);
         assert(f === true, `the guest's F: ${f}`);
         const seat = await until(guest, (g, n) => g.vehicles.active === g.mp.vehicles.byNid(n) && g.vehicles.seat === 1, 15000, id);
@@ -1288,6 +1326,7 @@ async function browserChecks() {
         });
         const spin0 = await v(guest, (g, n) => g.mp.vehicles.byNid(n).sim.wheelSpinF, id);
         await new Promise((res) => setTimeout(res, 2500));
+        await until(guest, (g, n) => g.mp.vehicles.byNid(n).kmh > 25, 8000, id); // (the pages run slowly here: up to speed first)
         const ride = await v(guest, (g, n) => {
           const c = g.mp.vehicles.byNid(n);
           const seatW = c.passengerSeatWorld(1);
