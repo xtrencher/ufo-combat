@@ -120,6 +120,7 @@ export const SCHEMA = [
   { key: "ufos.sizes", group: "ufos", creativeOnly: true, advanced: true, type: "select", label: "Sizes", choices: [["small", "Mostly small"], ["balanced", "Balanced"], ["big", "More big ones and motherships"]], def: "balanced" },
   { key: "ufos.nightMultiplier", creativeOnly: true, group: "ufos", advanced: true, type: "range", label: "Night activity multiplier", min: 1, max: 6, step: 0.5, def: 3, fmt: times },
   { key: "ufos.toughness", creativeOnly: true, group: "ufos", advanced: true, type: "range", label: "Toughness", min: 0.25, max: 4, step: 0.25, def: 1, fmt: times },
+  { key: "ufos.swallow", group: "ufos", type: "select", label: "Swallowed by a UFO", choices: [["normal", "Sometimes"], ["always", "Every abduction"], ["never", "Never"]], def: "normal", hint: "An abduction sometimes wakes you up inside the ship instead (not in a world's first minutes)." }, // (Round 23: js/ufo-interior.js)
 
   // ----- Vehicles -----
   { key: "vehicles.ufoTopSpeed", creativeOnly: true, group: "vehicles", type: "range", label: "UFO top speed (blocks/s)", values: [20, 50, 100, 200, 300, 500, 800, 1200], min: 20, max: 1200, def: 300, fmt: int, sub: "Your UFO", hint: "The mouse wheel sets the cruising speed between the slowest and the top speed; Ctrl boosts it 3x.", note: (v) => (v >= 800 ? "Faster than the world can load: you'll outrun the terrain." : "") },

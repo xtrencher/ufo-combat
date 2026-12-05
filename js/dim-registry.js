@@ -53,6 +53,7 @@ import { MoonGenerator } from "./dim-moon.js"; // (Round 15: space, js/space.js)
 import { MarsGenerator } from "./dim-mars.js";
 import { MercuryGenerator } from "./dim-mercury.js"; // (Round 17: landable from the solar system, js/solar.js)
 import { VenusGenerator } from "./dim-venus.js";
+import { UfoInteriorGenerator, UFO_DIM, UFO_DIM_INFO } from "./ufo-interior-level.js"; // (Round 23: inside a swallowing UFO, js/ufo-interior.js)
 
 export const OVERWORLD = "overworld";
 export const NETHER = "nether";
@@ -278,6 +279,8 @@ export const DIMS = {
   },
 };
 
+DIMS[UFO_DIM] = UFO_DIM_INFO; // (Round 23: a pocket level, never saved: not in DIM_IDS)
+
 const BY_CODE = [];
 for (const d of Object.values(DIMS)) BY_CODE[d.code] = d; // (Round 15: by code, however many there are)
 
@@ -346,6 +349,7 @@ const GENERATORS = {
   [MARS]: (seed) => new MarsGenerator(seed),
   [MERCURY]: (seed) => new MercuryGenerator(seed), // (Round 17)
   [VENUS]: (seed) => new VenusGenerator(seed),
+  [UFO_DIM]: (seed) => new UfoInteriorGenerator(seed), // (Round 23)
 };
 export function createGenerator(dim, seed, opts) {
   return (GENERATORS[dim] || GENERATORS[OVERWORLD])(seed, opts);

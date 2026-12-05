@@ -1626,6 +1626,7 @@ export class MobManager {
   }
 
   _think(m, dt, dist = 0) {
+    if (m.brainFn) return m.brainFn(m, dt, dist); // (Round 23: a story's own mind, js/ufo-interior-crew.js)
     // (Round 11) The vanilla mobs with a mind of their own (creepers,
     // endermen, slimes, witches, iron golems).
     if (m.spec.brain) return this._brain(m, dt, dist);
