@@ -71,6 +71,11 @@ export class VillageGrower {
     const key = `${cellX},${cellZ}`;
     if (this._centers.has(key)) return this._centers.get(key);
     let center = null;
+    // (Round 23) A village's place is found on the land without the roads
+    // (the roads are routed to the villages: terrain.js _roadsOff).
+    const T = this.terrain;
+    if (T.roads) T._roadsOff++;
+    try {
     if (this.vanilla) center = this._vanillaCenter(cellX, cellZ);
     else if (hash2((this.seed ^ CENTER_SALT) >>> 0, cellX, cellZ) < CHANCE) {
       // A few tries per cell for a spot that is dry, in a good biome and flat enough.
@@ -96,6 +101,9 @@ export class VillageGrower {
         if (hi - lo > MAX_SLOPE || lo <= SEA_LEVEL) continue;
         center = { x, z, groundY: h };
       }
+    }
+    } finally {
+      if (T.roads) T._roadsOff--;
     }
     this._centers.set(key, center);
     // (the oldest goes, not the lot: distant.js asks for up to ~730 cells a

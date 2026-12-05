@@ -156,6 +156,15 @@ export class LodTerrain {
       out.id = t.sites.surfaceAt(wx, wz) || t.surface(t.biomeAt(wx, wz), h, wx, wz).top; // (Round 22: the generator's own lines)
       out.depth = 0;
     }
+    // (Round 23) A road (generator 5): its asphalt, a bridge's deck over water or a gorge.
+    if (t.roads) {
+      const r = t.roads.lodTop(wx, wz, spread);
+      if (r) {
+        out.top = r.top;
+        out.id = r.id;
+        out.depth = 0;
+      }
+    }
     return out;
   }
 
