@@ -55,6 +55,11 @@ for (const e of [
   ["watcherEyes", "Watcher eyes put out"],
   ["parasitesDown", "Parasites shot down"],
   ["weakPointsDown", "Colossus weak points destroyed"],
+  // (Round 23) The car missions (js/mission-cars.js, js/cars.js).
+  ["driftPoints", "Drift points"],
+  ["carJumps", "Big car jumps"],
+  ["deliveryCheckpoints", "Delivery checkpoints (mission)"],
+  ["getawayEscapes", "Getaways made (mission)"],
 ]) if (!STAT_LABELS.some(([k]) => k === e[0])) STAT_LABELS.push(e);
 
 const R = (sizes, health, damage, aggression, max, rate, crew = { alien: 1 }) => ({ sizes, health, damage, aggression, max, rate, crew });
@@ -169,6 +174,64 @@ registerMission({
   sky: { max: 0, rate: 0 },
 });
 
+// ---------- (Round 23) The car missions ----------
+// A Corvette (js/vehicle-car.js) is set out near you; js/mission-cars.js
+// does the rest. A calm sky: the fun is on the ground.
+
+const CAR_SKY = { max: 0, rate: 0 };
+
+registerMission({
+  id: "hold_my_drink",
+  title: "Hold my drink",
+  text: "Somebody built a wooden ramp in the middle of nowhere (marked). There's a Corvette right here. You know what has to happen. Floor it (Shift: nitro) and fly: a second in the air and fifteen metres count.",
+  objectives: [{ stat: "carJumps", goal: 1, goals: [1, 1, 2, 1], label: "Big jumps" }],
+  event: "car",
+  act: [1, 2], optional: true,
+  twists: { 1: "A steeper ramp.", 2: "Do it twice. For the camera.", 3: "Less time on the clock." },
+  tier: 1,
+  rules: MID_SKY,
+  sky: CAR_SKY,
+});
+
+registerMission({
+  id: "drift_king",
+  title: "Drift King",
+  text: "The general wants to see some style. Get the Corvette sideways: Space (the handbrake) throws the tail out, then hold the throttle and steer into the slide. The longer the slide, the bigger the multiplier; a wall loses the lot.",
+  objectives: [{ stat: "driftPoints", goal: 12000, goals: [12000, 15000, 10000, 20000], label: "Drift points" }],
+  event: "car",
+  act: [1, 2], optional: true,
+  twists: { 1: "The general is harder to impress.", 2: "A shorter show.", 3: "The general is VERY hard to impress." },
+  tier: 1,
+  rules: MID_SKY,
+  sky: CAR_SKY,
+});
+
+registerMission({
+  id: "delivery_rush",
+  title: "Delivery Rush",
+  text: "A pizza for the general (it has pineapple; don't ask). Drive it through every checkpoint before the clock runs out: each one adds time. Roads are faster, hills are slower, trees are walls.",
+  objectives: [{ stat: "deliveryCheckpoints", goal: 6, goals: [6, 8, 6, 5], label: "Checkpoints" }],
+  event: "car",
+  act: [2, 3], optional: true,
+  twists: { 1: "More stops.", 2: "Less time between them.", 3: "Fewer stops, further apart." },
+  tier: 2,
+  rules: MID_SKY,
+  sky: CAR_SKY,
+});
+
+registerMission({
+  id: "getaway",
+  title: "Getaway",
+  text: "You 'borrowed' a Corvette and a hijacked gunship wants it back. Get to the airport far off (marked) in one piece: it's faster than you over the trees, you're faster on the straights. Weave, use the nitro, don't stop.",
+  objectives: [{ stat: "getawayEscapes", goal: 1, label: "Made it to the airport" }],
+  event: "car",
+  act: [2, 3], optional: true,
+  twists: { 1: "Two gunships.", 2: "A head start for them.", 3: "A faster, tougher gunship." },
+  tier: 2,
+  rules: MID_SKY,
+  sky: CAR_SKY,
+});
+
 // ---------- Categories and tiers ----------
 
 export const CATEGORIES = [
@@ -179,6 +242,7 @@ export const CATEGORIES = [
   { id: "ufo", name: "UFO war", blurb: "Bring their ships down, stop the abductions, face the Overlord." },
   { id: "defense", name: "Defense", blurb: "Hold out: air raids, an airport under attack, nights under siege." },
   { id: "colossus", name: "Colossi", blurb: "Giant horrors walk the land (Round 21): bring them down from your jet. Find their weak points." },
+  { id: "cars", name: "Cars", blurb: "A Corvette and a bad idea (Round 23): ramps, drifts, deliveries, a getaway." },
 ];
 export const CATEGORY_BY_ID = Object.fromEntries(CATEGORIES.map((c) => [c.id, c]));
 
@@ -201,7 +265,7 @@ const TIER_REWARD = [
 ];
 
 // The vehicles a win unlocks for free play (Missions world, outside Creative).
-export const VEHICLE_NAMES = { tank: "tanks", jet: "fighter jets", heli: "helicopters", ufo: "alien ships", b2: "the B-2 bomber" };
+export const VEHICLE_NAMES = { tank: "tanks", jet: "fighter jets", heli: "helicopters", ufo: "alien ships", b2: "the B-2 bomber", car: "the Corvette" }; // (Round 23: the car)
 
 // The board. id: the mission (progression.js MISSIONS, or registered above);
 // cat, tier; vehicle: what it gives you (and unlocks); limit: seconds (a
@@ -261,6 +325,11 @@ export const BOARD = [
   { id: "watcher", cat: "colossus", tier: 2, vehicle: "jet", limit: 900, bonus: 2, brief: "Blind the Watcher: put out its seven eyes." },
   { id: "nest", cat: "colossus", tier: 2, vehicle: "jet", limit: 900, bonus: 2, brief: "Kill the Hive Mother and shoot down its parasite swarm." },
   { id: "colossi", cat: "colossus", tier: 3, vehicle: "jet", limit: 1320, bonus: 5, brief: "Two colossi at once." },
+  // (Round 23) Cars
+  { id: "hold_my_drink", cat: "cars", tier: 1, vehicle: "car", limit: 360, brief: "A ramp, a Corvette, a bad idea: jump it." },
+  { id: "drift_king", cat: "cars", tier: 1, vehicle: "car", limit: 480, brief: "Score drift points: sideways is the only way." },
+  { id: "delivery_rush", cat: "cars", tier: 2, vehicle: "car", limit: 600, brief: "Rush a pizza through the checkpoints against the clock." },
+  { id: "getaway", cat: "cars", tier: 2, vehicle: "car", limit: 600, bonus: 1, brief: "Outrun a gunship to a far airport." },
 ];
 export const BOARD_BY_ID = new Map(BOARD.map((e) => [e.id, e]));
 
@@ -275,9 +344,10 @@ export const BOARD_BY_ID = new Map(BOARD.map((e) => [e.id, e]));
 export const AUTO_ORDER = [
   // Recruit
   // (Round 21: the colossi early: Long Legs the eighth, right after the first jet mission)
-  "skeleton", "supply", "landing", "first_contact", "scout_hunter", "tank_battle", "touchdown", "long_legs", "air_cav", "air_raid", "dogfight", "village", "evac",
+  // (Round 23: the car missions among them)
+  "skeleton", "supply", "landing", "first_contact", "scout_hunter", "tank_battle", "touchdown", "long_legs", "air_cav", "hold_my_drink", "air_raid", "dogfight", "drift_king", "village", "evac",
   // Veteran
-  "patrol", "escort", "watcher", "air_superiority", "salvage", "medevac", "long_night", "nest", "hold_line", "stop_launch", "convoy", "abductors", "gunship_hunt", "hunted", "grays", "air_defense", "rescue", "crash_site", "big_game",
+  "patrol", "escort", "watcher", "air_superiority", "salvage", "medevac", "long_night", "nest", "delivery_rush", "hold_line", "stop_launch", "convoy", "getaway", "abductors", "gunship_hunt", "hunted", "grays", "air_defense", "rescue", "crash_site", "big_game",
   // Elite
   "reds", "base_assault", "scramble", "colossi", "sabotage", "airport_defense", "fortress", "steal", "sunburn", "swarm", "titan", "overlord", "armada",
 ];

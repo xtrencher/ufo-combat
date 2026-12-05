@@ -27,6 +27,7 @@ export const AUDIO_CATEGORIES = [
   ["player", "Player (hurt, splash)"],
   ["ui", "Menus and pickups"],
   ["voice", "Pilot voice"],
+  ["radio", "Car radio"], // (Round 23: js/radio.js, in any vehicle)
 ];
 
 // Tabs of the settings screen, in order. `page` is the tab's data-page
@@ -191,7 +192,7 @@ export const DEFAULT_SETTINGS = {
   // (Round 12) Automatic graphics (js/autotune.js): on for a new install,
   // off for good once the player picks their own; `level` is where it settled.
   autoGraphics: { on: true, level: 0 },
-  volume: { master: 0.15, voice: 1, blocks: 1, weapons: 1, creatures: 1, player: 1, ui: 1 },
+  volume: { master: 0.15, voice: 1, blocks: 1, weapons: 1, creatures: 1, player: 1, ui: 1, radio: 0.8 }, // (Round 23: radio)
   mods: true,
   fullscreen: false, // (Round 12: play fullscreen, applied on the next click into the game: fullscreen.js)
 };

@@ -111,6 +111,7 @@ export function seatCount(v) {
 const _sq = new THREE.Quaternion();
 const _sy = new THREE.Vector3(0, 1, 0);
 export function passengerSeat(v, seat, out = new THREE.Vector3()) {
+  if (v.passengerSeatWorld) return v.passengerSeatWorld(seat, out); // (Round 23: a car's seat beside the driver)
   v.seatPosition(out);
   const row = Math.ceil(seat / 2);
   const side = seat % 2 ? -1 : 1;
