@@ -152,7 +152,8 @@ export class BiomeSource {
   // h: terrain height at (wx, wz). mountainT: 0-1, how mountainous. river:
   // whether this column sits in a river channel (both from terrain.js, which
   // already computes them while finding the height).
-  biomeAt(wx, wz, h, mountainT, river, flat = 0) {
+  // (Round 23) alpine: generator 5's alpine line for this column (canyon country's plateau has none).
+  biomeAt(wx, wz, h, mountainT, river, flat = 0, alpine = ALPINE_LINE) {
     if (h < SEA_LEVEL - 1) {
       const { t } = this.climate(wx, wz);
       if (h < SEA_LEVEL - 12) return BIOME.DEEP_OCEAN;
@@ -161,7 +162,7 @@ export class BiomeSource {
     if (river && h <= SEA_LEVEL + 3) return BIOME.RIVER;
     if (h <= SEA_LEVEL + 1) return BIOME.BEACH;
     if (mountainT > 0.45 && h > SEA_LEVEL + 14) return BIOME.MOUNTAINS;
-    if (this.alpine && h > ALPINE_LINE) return BIOME.MOUNTAINS;
+    if (this.alpine && h > (alpine ?? ALPINE_LINE)) return BIOME.MOUNTAINS;
     const { t, m } = this.climate(wx, wz);
     if (t < -0.3) return m > -0.05 ? BIOME.SNOWY_TAIGA : BIOME.SNOWY_PLAINS;
     // The hot zone is wide: deserts take the dry half of it, jungles the wet third, savanna between.

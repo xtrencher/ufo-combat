@@ -3054,3 +3054,66 @@ The owner: "Add other planes to the game."
 - **Tests:** tools/r22-terrain-tests.mjs (new, port 11720+; `--node`; `--fingerprints` prints the older generators' fingerprints of any `GAME_ROOT`; `SHOTS=dir`). Updated on purpose: tools/r13-unify-tests.mjs (a Survival save keeps generator 3), tools/r11-world-tests.mjs (a dungeon chest may hold an enchanted book), tools/r21-airports-tests.mjs (a new world's generator is `TERRAIN_GEN`, 4; the new world's page is closed before the old world's opens: left running it starved that page's start past the 180 s limit under software GL).
 - **Results:** r22-terrain 11/11 (Node 8: the gating; fingerprints identical; mountain columns at y >= 122 8.6-14.2% -> 0.00%, the top-10 summits' top (within a block, flood-filled) 1,334-1,674 -> 25-49 columns and 109-121 -> 25-32 of the 11 x 11 round them, the ground 8/16 blocks out 0-2.4/0-9.1 -> 6.2-8.7/12.8-16.3 lower; land and sea within 0.2%, lowland +1.5%, mountain columns p50/p90/p99 61-66/120-123/123 -> 52-55/82-86/100-102, highest 114-120, 25 tallest summits 97-122; 31 of 32 tall summits snow-capped, no lone floating blocks; ms per chunk (mountains and the start, best of 5) generator 3 3.1-3.4, generator 4 2.9-4.0 (the same or faster when the machine is quiet); the far terrain's column the chunk's in 97-98% of mountain columns for both generators (the rest: cave mouths and village earthworks the far terrain cannot know), its height `heightAt` everywhere; 16 new Missions worlds: the home airport 1,100 blocks from the start at most, runways flat, no step over 4 round the pads, a village within 2,500 blocks of all 16 starts; browser 3: a new Survival world's worker chunks block for block the main thread's and the far terrain's heights the chunks', a new Missions world's home airport 462 blocks from the start with a flat clear runway and a village 1,020 blocks off, an older Survival world (record: 3) keeps its land; no console errors). r21-airports 11/11, r13-unify 10/10 (one check failed once under load, passed alone), unit-tests 73/73, r12-overworld 9/9, r11-world 11/11 (its in-game dungeon check found a chest in the new land that had rolled an enchanted book, which the dungeon's table has: added to the test's list).
 - Left open: the far views at low graphics end in fog well before the ranges do; a client from before Round 22 joining a generator-4 host would make generator-3 land (as with any newer generator); the planets were measured and left alone.
+
+## Round 23.D: giant mountains, canyons and roads (generator 5)
+
+- **Generator 5** (`worldtype.js GEN_TERRAIN_V3 = 5`, the new `TERRAIN_GEN`; terrain options `terrainV3` (either type) and `roads` (Missions only); `TerrainGenerator._baseInfoV3`, js/terrain-v3.js). A world saved with 4 or older keeps its land, and its options carry no new key. Guests get the host's number in the welcome, as before. Generators 1-4 are byte-identical: tools/r22-terrain-tests.mjs fingerprints now include generator 4, taken from the Round 22 code (89e4887).
+- **Mountains:**
+  - A rare giant field makes ranges wider, with narrower and sharper crests, a ceiling of 123 instead of 98-113, and fewer valleys.
+  - Range character varies continuously: ridge width (narrow 1/230 against broad 1/470), alpine height, sharpness, and ledge style.
+  - Lone peaks sit on a 2400-block grid, 55% of cells, off the giant ranges, with radius 300-490. Each is a cone from a fixed foot at y 46:
+    - horns with 3-5 arêtes and a pointed tip;
+    - massifs with satellite summits;
+    - volcanoes with a crater and a ragged rim, kept under the knee so the rim does not flatten.
+  - Plateau share (y >= 122) stays 0.00%.
+- **Canyons:**
+  - A warped zero-contour line field: long, winding lines whose cross-section varies along them. The floor is 16-40 wide, walls are 1.7-4.7 steep with 3-7 ledges, and a river runs on about half.
+  - They cut through canyon country (a raised plateau with a stepped escarpment) and through high ranges as gorges.
+  - Walls are banded: red terracotta and sandstone where warm, grey stone, andesite, granite and diorite elsewhere, tilted.
+  - Rock arches span some canyons, the opening at least 42 above the floor. Alcoves and overhangs are cut into the walls' foot.
+- **Roads** (js/roads.js `RoadNetwork`, blocks in js/content/roads.js 3840-3844: asphalt, asphalt with the yellow line, a half slab of each, a tunnel lamp; their far-terrain colours come from the tiles):
+  - The network: airports and cities are joined by a relative-neighbourhood graph up to 4600 blocks apart. Each village links to the nearest village or airport closer to an airport (within 1300, climbable), else straight to its airport (up to 3400).
+  - Routing: A* on a 20-block grid (length, slope and water costs; it keeps off other sites and villages), Chaikin-smoothed, sampled every 4 blocks.
+  - Profile: the smoothed ground, at least SEA+4 over water (except near a low end), the grade held to 0.18 by an envelope from both ends plus one pass.
+  - Shape: 9 wide with a coarse-dirt verge to 6.5. Cuts slope 1.7, embankments 1. Bridges have a concrete deck, parapets and pillars every 24. Tunnels have a lined bore and lamps every 16.
+  - The far terrain draws the asphalt, as wide as a cell up to 32-block cells.
+  - Lazy and per-thread: 256-block tiles, 32-block buckets, plans per 1024-block region.
+  - Villages are placed on the land without roads (`terrain._roadsOff`), so nothing recurses. Trees keep off the road.
+- **Roads API** (`world.roads`, null before generator 5 or in Survival):
+  - `nearest(x, z, maxDist=64)` returns `{x, z, y (surface), dirX, dirZ, heading (yaw), dist, side, edge, s, kind: road|bridge|tunnel, halfWidth, onAsphalt}`.
+  - `surfaceY(x, z)`.
+  - `edge(id)` and `edgesNear(x, z, r)` return `{id, a, b, aNode, bNode, length, points: Float32Array x,y,z every ~4 blocks, kinds}`.
+  - `nodesNear(x, z, r)` returns airports and villages.
+  - `pathBetween(a, b)` takes node ids or `{x, z}` and returns `{nodes, edges, points, length}`. Consecutive roads are joined through the node's middle: an airport's apron or a village's centre.
+- **Shared files (small, marked "(Round 23)")**: js/worldtype.js, js/world.js (options and the `roads` getter), js/biomes.js (an alpine-line argument), js/lod-mesher.js (the road on top), js/trees.js (1 line), js/village.js (the guard), js/content/index.js. Not touched: js/build.json (new files: js/terrain-v3.js, js/roads.js, js/content/roads.js).
+- **Tests:** tools/r23-terrain-tests.mjs (new, ports 12900-12999; `--node`, `SHOTS=dir`). tools/r22-terrain-tests.mjs was updated on purpose: generator 4's fingerprints are added, and its gating and browser checks now run worlds whose record says generator 4.
+- **Results:**
+  - r23-terrain 10/10, run with `SHOTS`.
+    - Node 8:
+      - Gating; generators 1-4 byte-identical.
+      - Seeds 12345/777/42/9001:
+        - Tallest summits 120-122 (lone peaks 118-122, volcanoes 114).
+        - Giant ranges' top 3: 101.7-112.3, against the other ranges' 96-99.7.
+        - Plateau share 0.00%; land within 0.1% of generator 4.
+        - Top summits (y >= 106): 9-34 of the 121 columns around them lie within a block of the summit (generator 4: 24-33); the ground 8 blocks out is 4.9-6.3 lower.
+        - Canyons: width at mid-depth p50 70-75 (p10 54-59, p90 90-95); depth p50 62-67 (p90 70-75); rivers 44-64%; walls banded 100%; longest 1,088-1,568 blocks; the nearest to the start 185-2,127; room at floor + 30 at least 50 wide (p10).
+      - Roads, seeds 12345/777/842645:
+        - All villages within 2,500 of home joined; airports within 6,000 joined 5/5, 3/3 and 7/8.
+        - 19-24 km of road within 2,500 of home; worst grade over 16 blocks 0.200-0.201; 1.4-4.5 km of bridges over water; a few short tunnels.
+        - In the generated chunks: 100% of road samples have a drivable surface; no trees on the road.
+        - Far terrain equals the chunks on every road, bridge, canyon and peak column tested.
+      - Timing per chunk (machine load average ~29 on 4 cores, so noisy): generator 4 3.2-5.2 ms, generator 5 2.0-5.4 ms. A cold generator's first chunk on a road takes 0.5-1.0 s: about 20 roads routed and the first region's plans.
+    - Browser 2:
+      - A new Missions world: generator 5 with `world.roads`. The worker chunks on a road and over a bridge match the main thread's block for block. The far terrain's tops match the chunks'. The asphalt is in the game's world.
+      - A new Survival world: generator 5, no roads. The same chunk and far-terrain match in a canyon and on a summit.
+      - No console errors.
+  - Reruns:
+    - r22-terrain 11/11, r21-airports 11/11, r12-overworld 9/9, r11-world 11/11.
+    - r13-unify 9/10: its online guest check, "the host's state never arrived", fails the same way on the unchanged base 89e4887 and with generator 4 forced.
+    - unit-tests 72/73: its "< 3 ms per chunk" check uses generator 1 and fails on the unchanged base too under this load (base 5.5 ms against 4.9 ms here).
+- **Left open:**
+  - Arches are rare (0-2 near the measured canyons).
+  - A road leaving an airport's or village's gate can turn sharply.
+  - Where two roads cross at different heights there is a step (the nearer one wins).
+  - The first road tiles in a new region cost the main thread and each worker up to ~1 s. Sites far off dominate: about 14 airports' regions cost ~5 s in Node.
+  - Roads only in Missions worlds; the far terrain draws them only up to 32-block cells; a few giant crests are broad high saddles (within a block over 11 x 11, but not tables).

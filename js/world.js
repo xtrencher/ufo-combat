@@ -107,6 +107,8 @@ export class World {
     this.terrainOptions = { sites: terrainOptions?.sites !== false, vanilla: terrainOptions?.vanilla ?? terrainOptions?.sites === false };
     if (terrainOptions?.bigAirports) this.terrainOptions.bigAirports = true; // (Round 21: worldtype.js GEN_BIG_AIRPORTS)
     if (terrainOptions?.terrainV2) this.terrainOptions.terrainV2 = true; // (Round 22: worldtype.js GEN_TERRAIN_V2)
+    if (terrainOptions?.terrainV3) this.terrainOptions.terrainV3 = true; // (Round 23: worldtype.js GEN_TERRAIN_V3)
+    if (terrainOptions?.roads) this.terrainOptions.roads = true; // (Round 23: roads.js; world.roads)
     this.terrain = createGenerator(OVERWORLD, this.seed, this.terrainOptions);
     // (Round 12) The dimension the world is in (js/dim-registry.js), the
     // block under y 0 there (the End's void: air), the other dimensions'
@@ -880,6 +882,13 @@ export class World {
 
   get dimCode() {
     return this.dimInfo.code;
+  }
+
+  // (Round 23) The overworld's road network (js/roads.js: nearest, surfaceY,
+  // edgesNear, nodesNear, pathBetween), or null (a world before generator 5,
+  // a Survival world).
+  get roads() {
+    return this._terrains.get(OVERWORLD)?.roads || null;
   }
 
   // The dimension (code) dropped items land in now: this one, or the one

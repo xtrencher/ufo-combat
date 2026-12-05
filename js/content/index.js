@@ -109,6 +109,7 @@ import * as transport from "./transport.js"; // (Round 12: rails, boats and mine
 import * as vehicles from "./vehicles.js"; // (Round 13: Creative's aircraft)
 import * as space from "./space.js"; // (Round 15: the Moon's and Mars' blocks, the rocket)
 import * as cars from "./cars.js"; // (Round 23: the Corvette, one item per colour)
+import * as roads from "./roads.js"; // (Round 23: the roads' asphalt, js/roads.js)
 
 // Each module and its id ranges ([lo, hi] inclusive).
 const MODULES = [
@@ -128,6 +129,7 @@ const MODULES = [
   { name: "vehicles", mod: vehicles, blocks: [], items: [[266, 269], [316, 319], [912, 919]] }, // (Round 16: 912 the SR-71; Round 22: 913-918 more aircraft)
   { name: "space", mod: space, blocks: [[3072, 3199]], items: [[920, 959]] }, // (Round 15)
   { name: "cars", mod: cars, blocks: [], items: [[904, 911]] }, // (Round 23: the Corvette)
+  { name: "roads", mod: roads, blocks: [[3840, 3871]], items: [] }, // (Round 23)
   // (Test-only blocks: never in the palette or the terrain; tools/r11-engine16-tests.mjs.)
   { name: "debug", mod: debug, blocks: [[4064, 4095]], items: [] },
 ];
