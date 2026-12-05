@@ -108,6 +108,7 @@ export const SCHEMA = [
   { key: "zombies.health", creativeOnly: true, group: "mobs", type: "range", label: "Zombie health", min: 0.25, max: 5, step: 0.25, def: 1, fmt: times },
   { key: "zombies.damage", creativeOnly: true, group: "mobs", type: "range", label: "Zombie damage", min: 0.25, max: 5, step: 0.25, def: 1, fmt: times },
   { key: "zombies.daylight", creativeOnly: true, group: "mobs", type: "checkbox", label: "Daylight zombies (spawn by day, don't burn)", def: false },
+  { key: "companion.spawns", group: "mobs", type: "checkbox", label: "Nori turns up on her own (by parked cars, in forests)", def: true, sub: "Companion", hint: "Off: she only comes when called (Creative's call-ins)." }, // (Round 23)
 
   // ----- UFOs -----
   { key: "ufos.activity", group: "ufos", creativeOnly: true, type: "range", label: "UFO activity", values: [0, 0.1, 0.25, 0.5, 1, 2, 4, 8, 16], min: 0, max: 16, def: 0.5, fmt: (v) => ACTIVITY_NAMES[[0, 0.1, 0.25, 0.5, 1, 2, 4, 8, 16].indexOf(v)] ?? times(v), hint: "From rare sightings to a sky full of them. Far more activity at night.", note: (v) => (v >= 8 ? "The sky will be full of UFOs: far ones are drawn simply and think less, but expect a heavier load." : "") },

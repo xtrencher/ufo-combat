@@ -2516,7 +2516,14 @@ function buildSpecies(kind, variant = 0) {
 // Creates a model instance: { root, tilt, parts, meshes, scale, animate(state) }.
 // `root` is positioned/rotated by the mob; `tilt` is used for death (and
 // scaled by `scale`: a big slime is the small one's model, four times over).
+// (Round 23) Creatures with a model of their own (the companion: js/companion-model.js).
+export const CUSTOM_MODELS = {};
+export function registerCustomModel(kind, make) {
+  CUSTOM_MODELS[kind] = make;
+}
+
 export function createMobModel(kind, variant = 0) {
+  if (CUSTOM_MODELS[kind]) return CUSTOM_MODELS[kind](variant); // (Round 23)
   const { def, material, geometries } = buildSpecies(kind, variant);
   const root = new THREE.Group();
   const tilt = new THREE.Group();
