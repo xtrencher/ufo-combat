@@ -686,12 +686,16 @@ await check("her own spawns: by a parked car-like vehicle when on, never when th
       const veh = window.__t.vehicle("tank", {}, 12, 12, 0);
       veh.type = "car"; // (weighted as a car)
       c.randomSpawns = on;
+      // (The forest game aside: the spot may be a forest in newer worlds' terrain.)
+      const forest = c.spawnInForest;
+      c.spawnInForest = () => false;
       let made = 0;
       for (let k = 0; k < 40 && !made; k++) {
         c.spawnT = 0;
         c._randomSpawn(0.016);
         if (c.m) made = 1;
       }
+      c.spawnInForest = forest;
       veh.type = "tank";
       c.randomSpawns = false;
       return { made, state: c.state };
