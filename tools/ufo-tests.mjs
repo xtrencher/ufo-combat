@@ -1291,7 +1291,8 @@ await check("FULL SCENARIO: jet chase -> lock -> missile -> UFO crash -> eject -
     const a = g.mobs.mobs.find((m) => m.kind.startsWith("alien") && !m.dead);
     if (!a) return true;
     const e = g.player.getEyePosition();
-    const d = a.pos.clone().add(new g.THREE.Vector3(0, 1, 0)).sub(e);
+    // (Round 23: at its middle: a crew may hold small races, a Skitterer is under 1 block tall.)
+    const d = a.pos.clone().add(new g.THREE.Vector3(0, Math.min(1, (a.spec?.h ?? 2) * 0.5), 0)).sub(e);
     g.player.yaw = Math.atan2(-d.x, -d.z);
     g.player.pitch = Math.atan2(d.y, Math.hypot(d.x, d.z));
     // Walk right up to it (so the wreck it may stand under isn't in the

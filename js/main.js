@@ -114,6 +114,10 @@ import { ColossusSync } from "./net/colossi.js"; // (Round 21)
 import { installCompanion } from "./companion.js"; // (Round 23: Nori)
 import { CompanionSync } from "./net/companion.js"; // (Round 23)
 import { installCameraViews, isCameraKey, FOOT_VIEWS } from "./camera-views.js"; // (Round 23: P for the views, cockpits, skins)
+import { bindAlienRaces, ALIEN_RACES, ALIEN_RACE_LIST, spawnAlien, pickAlienRace } from "./alien-races.js"; // (Round 23: the alien races' registry)
+import { AlienSync } from "./net/aliens.js"; // (Round 23)
+import { WormManager, wormAimTargets } from "./worm.js"; // (Round 23: the giant worm)
+import { WormSync } from "./net/worm.js"; // (Round 23)
 
 // ---------- Seed ----------
 // ?seed=N opens that world. Without it, the last world played is loaded
@@ -570,7 +574,12 @@ mobs.lasers = lasers;
 // their parts (ufos.extras); the jets' missiles lock onto their weak points
 // (the adapter colossusAimTargets, vehicle-jet.js _lockables).
 const colossi = new ColossusManager({ scene, world, camera, effects, audio, ufos, vehicles, player, lasers });
-vehicles.extraLockables = () => colossusAimTargets(colossi);
+// (Round 23) The giant worm (js/worm.js): it uses the colossi's shared parts; its weak points lock on too.
+const worms = new WormManager({ scene, world, camera, effects, audio, ufos, vehicles, player, mobs, colossi });
+vehicles.extraLockables = () => [...colossusAimTargets(colossi), ...wormAimTargets(worms)]; // (Round 23: and the worm's)
+// (Round 23) The alien races (js/alien-races.js): their shots and sight lines; spawnAlien(race, pos) for missions and levels.
+const alienFx = bindAlienRaces(mobs, { scene, effects, audio, world, player, vehicles });
+const alienRaces = { ALIEN_RACES, list: ALIEN_RACE_LIST, spawnAlien, pickAlienRace, fx: alienFx };
 
 // UFOs: activity and the advanced options.
 for (const k of ["activity", "spawnChance", "maxCount", "aggression", "detection", "beamLift", "sizes", "nightMultiplier", "toughness"]) {
@@ -1812,6 +1821,12 @@ missionDirector.colossi = colossi;
 colossi.onStat = (k, n = 1) => stats.add(k, n);
 colossi.onMessage = (t, s) => (missionDirector.toast || toast)(t, s); // (online the host's go to everyone: js/net/coop.js wraps it)
 colossi.onLocalMessage = (t, s) => toast(t, s);
+// (Round 23) The worm: the mission's, and a rare roaming one in deserts and plains
+// (Survival or a Missions world, the Overworld, with UFOs about, no other mission running).
+missionDirector.worms = worms;
+worms.onStat = (k, n = 1) => stats.add(k, n);
+worms.activity = () => (ufos.enabled === false ? 0 : (ufos.config.activity ?? 0.5) / 0.5);
+worms.busy = () => !!(missionDirector.enabled && missionDirector.mission && missionDirector.mission.id !== "worm");
 // (Round 13) The ground war (js/tanks.js): enemy tanks, AA vehicles and missile launchers, the
 // bases' parked tanks, the shells and ballistic missiles. It runs right after the vehicles each frame.
 const ground = installGround({ scene, camera, world, player, vehicles, effects, audio, lasers, ufos, mobs, crates, stats, progress, missions: missionDirector, airports, toast, hud, mods });
@@ -1874,6 +1889,7 @@ missionDirector.callJet = (type) => {
 };
 // (testFlags.noMissions: the older test suites check UFO features without the mission chain.)
 const testFlags = { noMissions: false };
+worms.testFlags = testFlags; // (Round 23: testFlags.noWorm, no roaming worm)
 // (Online Dogfight: no missions or supply drops while it lasts.)
 let survivalPaused = false;
 let progressOffAt = null; // (the mission stats when the chain went off)
@@ -3938,6 +3954,8 @@ const game = {
   progress,
   missions: missionDirector,
   colossi, // (Round 21)
+  alienRaces, // (Round 23)
+  worms, // (Round 23)
   crates,
   mods,
   settings,
@@ -4189,6 +4207,8 @@ dims.onChange.push(() => {
   // beam with them. A guest's puppets go by DimSync, js/dimensions.js.)
   if (!ufos.puppets) ufos.clear();
   if ((world.dim ?? "overworld") !== "overworld") colossi.clear(); // (Round 21: they are the Overworld's)
+  alienFx.clear(); // (Round 23)
+  if ((world.dim ?? "overworld") !== "overworld") worms.clear(); // (Round 23)
   ufos.setEnabled(ufosHere() && (mods.enabled || planetHere()));
   ufos.arrive(); // (Round 18: a planet's first ships in sight soon after landing)
   refreshSurvivalSystems();
@@ -4207,6 +4227,8 @@ mp.addModule(new ColossusSync(mp, colossi)); // (Round 21: the host's colossi, a
 const companion = installCompanion(game, { mp, transport: () => transport, interaction, settings, settingsPanel });
 game.companion = companion;
 mp.addModule(new CompanionSync(mp, companion));
+mp.addModule(new AlienSync(mp, alienFx)); // (Round 23: the alien races' shots)
+mp.addModule(new WormSync(mp, worms)); // (Round 23: the host's worm, a guest's hits)
 interaction.combat = transport.combat(mobs); // (hitting them, aiming at them)
 // (Round 12) The Nether: its portals (lit, broken, the way through and back), the respawn anchor, its biomes' fog and air.
 const netherPortals = new NetherPortals(game, dims);
@@ -4320,6 +4342,8 @@ window.__ufo = window.__voxelands = {
   crates,
   missions: missionDirector,
   colossi, // (Round 21)
+  alienRaces, // (Round 23)
+  worms, // (Round 23)
   testFlags,
   MISSIONS,
   dropLoot,
@@ -4875,6 +4899,8 @@ function simulate(dt, frameTime) {
     weapons.fairBullets = mp.active && mp.pvpAllowed();
     ufos.update(dt);
     colossi.update(dt); // (Round 21)
+    alienFx.update(dt); // (Round 23)
+    worms.update(dt); // (Round 23)
     nuke.update(dt, vehicles.active ? camera.position : player.getEyePosition(), sky.daylight);
     effects.listener.copy(vehicles.active ? camera.position : player.getEyePosition());
     effects.update(dt);
