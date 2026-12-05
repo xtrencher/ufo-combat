@@ -70,6 +70,7 @@ import { MissionBoard } from "./mission-board.js"; // (Round 16: the mission boa
 import { renderBoard, trackerHtml } from "./mission-ui.js";
 import { installGround } from "./tanks.js"; // (Round 13: tanks, AA vehicles, missile launchers)
 import { installHelis, heliMissionId } from "./helis.js"; // (Round 14: the helicopters, the aliens' gunships)
+import { installCars } from "./cars.js"; // (Round 23: the Corvette, parked cars, the radio)
 import { SupplyCrates } from "./crates.js";
 import { NukeSystem } from "./nuke.js";
 import { HackSystem } from "./hacks.js"; // (Round 15)
@@ -1833,6 +1834,8 @@ const ground = installGround({ scene, camera, world, player, vehicles, effects, 
 ground.voice = voice; // (Round 13: the pilot's callouts, js/voice.js)
 // (Round 14) The helicopters (js/helis.js): the aliens' gunships, ours parked at the airports and bases, locked until their mission.
 const helis = installHelis({ world, player, vehicles, crates, stats, progress, missions: missionDirector, airports, toast, mods });
+// (Round 23) The cars (js/cars.js, js/vehicle-car.js): parked Corvettes, the gauges, the drift score, the radio.
+const cars = installCars({ world, player, vehicles, audio, effects, stats, toast, missions: missionDirector, get mp() { return mp; }, net, get space() { return space; }, get gameState() { return gameState; } });
 // (Round 10) A mission's loot (the crash site's wreck): what a wreck of that
 // size gives, at the spot, for whoever gets there (online the host's items are everyone's).
 missionDirector.dropLoot = (kind, detail, at) => {
@@ -4338,6 +4341,7 @@ window.__ufo = window.__voxelands = {
   sites: world.terrain.sites,
   ground, // (Round 13)
   helis, // (Round 14)
+  cars, // (Round 23)
   progress,
   crates,
   missions: missionDirector,

@@ -15,6 +15,7 @@ import { summonTank } from "./vehicle-tank.js";
 import { placeHeli } from "./vehicle-heli.js"; // (Round 14)
 import { colossusMission, colossusCleanup } from "./mission-colossi.js"; // (Round 21: the colossi)
 import { waveRaces } from "./alien-races.js"; // (Round 23: the new alien races in the landing parties)
+import { carMission, carMissionFrame, carCleanup } from "./mission-cars.js"; // (Round 23: the car missions)
 
 
 const _v = new THREE.Vector3();
@@ -226,6 +227,8 @@ export class MissionDirector {
     if (m.event === "meteors") this._fxMeteors(dt);
     if (m.event === "boss") this._fxBoss(dt);
     if (ZONE_EVENTS.has(m.event)) this._fxZones(dt);
+    if (m.event === "car") carMissionFrame(this, dt); // (Round 23)
+    if (this.mission !== m) return;
     this.checkT -= dt;
     if (this.checkT > 0) {
       this._refreshTarget();
@@ -374,6 +377,10 @@ export class MissionDirector {
       case "colossus":
         colossusMission(this);
         break;
+      // (Round 23) The car missions (js/mission-cars.js).
+      case "car":
+        carMission(this);
+        break;
       default:
         this.target = null;
     }
@@ -381,6 +388,7 @@ export class MissionDirector {
 
   // Leftovers of the previous mission's set-up go (or stay, if harmless).
   _cleanup() {
+    carCleanup(this); // (Round 23: the ramp, the gate, the gunships)
     colossusCleanup(this); // (Round 21: the colossi still standing go)
     if (this.sky) this.sky.timeScale = 1;
     this._warping = false;

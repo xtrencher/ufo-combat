@@ -738,7 +738,9 @@ export class NetSession {
     // This page froze (e.g. compiling shaders on a slow computer): what the
     // others sent meanwhile is still queued behind the freeze. That is not
     // their silence: they get a fresh window.
-    if (this._lastTick && t - this._lastTick > 3) for (const link of this.links.values()) link.lastHeard = Math.max(link.lastHeard, t);
+    // (Round 23: the first tick too: a guest building a generator 5 world
+    // can freeze 12+ s between the welcome and its first tick.)
+    if (!this._lastTick || t - this._lastTick > 3) for (const link of this.links.values()) link.lastHeard = Math.max(link.lastHeard, t);
     this._lastTick = t;
     // Host: everyone's ping, now and then (the lobby shows them).
     if (this.role === "host" && (this._pingT = (this._pingT ?? 0) + 1) % 5 === 0 && this.links.size) this.broadcast({ t: "_players", players: [...this.players.values()] });

@@ -490,7 +490,7 @@ export const POPPED_CHORUS_FRUIT = 867;
 export const SHULKER_SHELL = 868;
 export const ELYTRA = 869;
 export const END_CRYSTAL = 870;
-// (end.js items: next free 871)
+// (end.js items: next free 871; Round 23: 904-911 are the cars', content/cars.js)
 
 // ---- workstations.js blocks (Round 12: blocks 2816-2879) ----
 // (Facings as the furnace's: 0 +Z, 1 -Z, 2 +X, 3 -X, where the front looks.)
