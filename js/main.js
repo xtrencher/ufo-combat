@@ -110,6 +110,8 @@ import { WorldLock } from "./world-lock.js"; // (Round 17: one tab per world)
 import { StorageUI } from "./storage-ui.js"; // (Round 20: a full storage's warning, the saved worlds)
 import { ColossusManager, colossusAimTargets } from "./colossi.js"; // (Round 21: the giant horror creatures)
 import { ColossusSync } from "./net/colossi.js"; // (Round 21)
+import { installCompanion } from "./companion.js"; // (Round 23: Nori)
+import { CompanionSync } from "./net/companion.js"; // (Round 23)
 
 // ---------- Seed ----------
 // ?seed=N opens that world. Without it, the last world played is loaded
@@ -4194,6 +4196,10 @@ mp.addModule(new TransportSync(mp, transport));
 mp.addModule(new GroundSync(mp, ground)); // (Round 13: the ground war's shots, missiles and kills)
 mp.addModule(new HeliSync(mp, helis)); // (Round 14: the gunships' kills, a helicopter's flares)
 mp.addModule(new ColossusSync(mp, colossi)); // (Round 21: the host's colossi, a guest's hits)
+// (Round 23) Nori, a companion: H to interact, a Creative call-in, her setting (js/companion.js; online js/net/companion.js).
+const companion = installCompanion(game, { mp, transport: () => transport, interaction, settings, settingsPanel });
+game.companion = companion;
+mp.addModule(new CompanionSync(mp, companion));
 interaction.combat = transport.combat(mobs); // (hitting them, aiming at them)
 // (Round 12) The Nether: its portals (lit, broken, the way through and back), the respawn anchor, its biomes' fog and air.
 const netherPortals = new NetherPortals(game, dims);
@@ -4247,6 +4253,7 @@ screens.onOpen["mp-lobby"] = ((prev) => () => {
 
 window.__ufo = window.__voxelands = {
   THREE,
+  companion, // (Round 23)
   get worldType() {
     return worldType();
   },
@@ -4958,6 +4965,7 @@ function simulate(dt, frameTime) {
   // (Round 12: lit where the body stands, not at the third-person camera; the armor, the off hand, eating.)
   avatar.update(dt, player, player.thirdPerson ? world.lightAt(player.position.x, player.position.y + 1, player.position.z) : heldLight, { visible: player.thirdPerson && gameState !== "start" && !vehicles.active && !player.sleeping, swing: held.swingProgress, heldId: inventory.selectedStack?.id ?? 0, bowDraw: held.bowDraw, shots: held.shots ?? 0, armor: inventory.armor, offhandId: inventory.offhand?.id ?? 0, eating: interaction.eating > 0 });
   transport.poseAvatar(avatar); // (Round 12: seated in a boat or a minecart)
+  companion.update(dt, running && gameState !== "start"); // (Round 23: Nori, after the avatar: she rides on its back)
   updateDebug(dt, frameTime);
   endGame.update(dt); // (Round 12: the End's fight, the portals' starfield, eyes of ender)
   dims.update(dt); // (Round 12: portals, a travel's arrival)

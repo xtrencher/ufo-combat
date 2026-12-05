@@ -2531,10 +2531,12 @@ export class MobManager {
     const ai = m.ai;
     if (m.revenge && (m.revenge.removed || m.revenge.dead || this.time > m.revengeUntil)) m.revenge = null;
     if (m.revenge) return m.revenge;
-    if (!m.spec.huntsVillagers) return null;
+    // (Round 23) ...and any monster that strikes up close, a companion (spec.prey) near it.
+    const near = this.preyOut && m.spec.hostile && m.spec.damage > 0;
+    if (!m.spec.huntsVillagers && !near) return null;
     if ((ai.preyT = (ai.preyT ?? 0) - dt) <= 0) {
       ai.preyT = 1 + Math.random() * 0.5;
-      ai.prey = this._nearestMob(m, 20, (o) => o.kind === "villager" && !o.net);
+      ai.prey = this._nearestMob(m, 20, (o) => ((m.spec.huntsVillagers && o.kind === "villager") || (o.spec.prey && !o.noPrey && o.pos.distanceToSquared(m.pos) < 196)) && !o.net);
     }
     return ai.prey && !ai.prey.removed && !ai.prey.dead ? ai.prey : null;
   }
@@ -5532,6 +5534,7 @@ export class MobManager {
           this._shootLaser(m, true);
         }
       }
+      if (m.spec.selfRun) return; // (Round 23) she runs herself (js/companion.js): only her clocks here
       const dist = Math.hypot(m.pos.x - p.x, m.pos.z - p.z);
       const drawDist = localDist ?? dist;
       // (Round 12) A fireball or a bullet in flight.
