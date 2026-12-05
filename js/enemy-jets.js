@@ -10,9 +10,10 @@
 // missiles with flares and a hard break, and pull up before the ground.
 import * as THREE from "three";
 import { VehicleManager } from "./vehicles.js";
-import { Jet } from "./vehicle-jet.js";
+import { Jet, JET_TYPES } from "./vehicle-jet.js";
 import { WORLD_HEIGHT } from "./constants.js";
 import { isPlayerCause } from "./damage.js";
+import { acOrbit } from "./enemy-squads.js"; // (Round 23: the squads, the gunship's orbit)
 
 export const ENEMY_JET_DEFAULTS = { count: 1 }; // how many patrol at once (0 = none)
 const HOSTILE_TIME = 60; // seconds of anger after the player last attacked this fighter
@@ -38,13 +39,28 @@ const SPEED = 1.12; // top speed vs the player's jet at the same settings (they 
 const STRAFE_HEIGHT = 75;
 const STRAFE_OUT = 750;
 const STRAFE_BREAK = 120;
+// (Round 23) The patrols fly every fighter type now (another air force's
+// mix: weights), and these fly on their own type's numbers (speed, stall,
+// acceleration, turn: plane-specs.js), not the Raptor's: a P-51 is a P-51.
+// (The Raptor, the Falcon and the Su-57 keep Round 22's patrol numbers.)
+export const PATROL_MIX = [["f22", 30], ["su57", 26], ["f16", 12], ["f14", 12], ["f35", 10], ["a10", 6], ["p51", 4]];
+const OWN_FLIGHT = new Set(["a10", "p51", "ac130", "f14", "f35"]);
 
 const _v = new THREE.Vector3();
 const _w = new THREE.Vector3();
 const _q2 = new THREE.Vector3();
+const _sep = new THREE.Vector3();
 
 function clamp(v, a, b) {
   return v < a ? a : v > b ? b : v;
+}
+// (Round 23) One of a weighted list [[type, weight], ...].
+function pickType(list) {
+  let total = 0;
+  for (const [, w] of list) total += w;
+  let r = Math.random() * total;
+  for (const [t, w] of list) if ((r -= w) <= 0) return t;
+  return list[0][0];
 }
 
 export class EnemyJet extends Jet {
@@ -101,6 +117,9 @@ export class EnemyJet extends Jet {
       this._cfgAccel = base.accel;
       this._cfgStall = base.stallSpeed;
       this._cfg = { ...base, maxSpeed: Math.min(base.maxSpeed, 330) * SPEED, stallSpeed: base.stallSpeed ?? 42, turnRate: 1.05, accel: base.accel * 1.25, assist: true, aimAssist: true };
+      // (Round 23: the slower and the different types on their own numbers.)
+      const sp = this.spec;
+      if (OWN_FLIGHT.has(sp.id)) Object.assign(this._cfg, { maxSpeed: this._cfg.maxSpeed * sp.speed, stallSpeed: this._cfg.stallSpeed * sp.stall, turnRate: 1.05 * sp.turn, accel: this._cfg.accel * sp.accel });
     }
     return this._cfg;
   }
@@ -179,6 +198,12 @@ export class EnemyJet extends Jet {
         this._launchFlares();
         ai.flareLeft--;
       }
+    } else if (hostile && this.squad === "ac130") {
+      // (Round 23) The hijacked gunship circles its foe, its side guns on them (enemy-squads.js).
+      const o = acOrbit(this, dt, P.pos);
+      wantYaw = o.yaw;
+      wantPitch = o.pitch;
+      throttle = o.throttle;
     } else if (hostile) {
       const speed = Math.max(60, this.speed);
       const lead = dist / (speed + 100);
@@ -243,7 +268,8 @@ export class EnemyJet extends Jet {
       // Missiles: from a distance, with the nose roughly on the target.
       // (Round 22: a stealthy foe, the F-35, is only locked much closer in.)
       const stealth = this.foe?.vehicle?.stealth || 0;
-      if (ai.missileT <= 0 && dist > 200 && dist < 1500 * (1 - 0.6 * stealth) && angle < 0.55 && this.missileT <= 0) {
+      // (Round 23: none from a P-51.)
+      if (ai.missileT <= 0 && this.spec.missiles !== false && dist > 200 && dist < 1500 * (1 - 0.6 * stealth) && angle < 0.55 && this.missileT <= 0) {
         ai.missileT = MISSILE_INTERVAL + Math.random() * 5;
         this.missileT = 1;
         this._launchMissile({ kind: "player", ref: this.foe }, { hostile: true });
@@ -288,7 +314,12 @@ export class EnemyJet extends Jet {
     } else {
       // Patrol: waypoints on a wide ring around the player, at altitude.
       ai.wpT -= dt;
-      if (!ai.wp || ai.wpT <= 0 || this.pos.distanceTo(ai.wp) < 180) {
+      if (this.leaveDir) {
+        // (Round 23) A squad that has had its time: away, until it is far from everyone (then removed).
+        ai.wp = (ai.wp || new THREE.Vector3()).copy(this.pos).addScaledVector(this.leaveDir, 3000);
+        ai.wp.y = clamp(this.pos.y + 20, 140, 320);
+        ai.wpT = 30;
+      } else if (!ai.wp || ai.wpT <= 0 || this.pos.distanceTo(ai.wp) < 180) {
         const R = clamp(mgr.viewRange ? mgr.viewRange * 0.85 : 300, 220, 800);
         const a = Math.random() * Math.PI * 2;
         const around = mgr.player.position;
@@ -302,6 +333,39 @@ export class EnemyJet extends Jet {
       wantYaw = Math.atan2(-d.x, -d.z);
       wantPitch = Math.asin(clamp(d.y, -1, 1)) * 0.8;
       throttle = 0.65;
+    }
+
+    // (Round 23) Fighters after the same foe (the squads: enemy-squads.js)
+    // keep apart: each pair's closest approach over the next few seconds
+    // (their paths straight on); one passing within 45 blocks soon: this one
+    // turns away from it and climbs (the lower one dives). Without it two
+    // diving on the same player met there.
+    if (this.squad && !(hostile && this.squad === "ac130")) { // (the gunship holds its orbit: the others keep clear of it)
+      let worst = null;
+      let wk = 0;
+      for (const o of mgr.enemyJets?.jets || []) {
+        if (o === this) continue;
+        const rel = _sep.copy(o.pos).sub(this.pos);
+        const d = rel.length();
+        if (d > 600) continue;
+        const vr = _q2.copy(o.vel).sub(this.vel);
+        const t = clamp(-rel.dot(vr) / Math.max(1, vr.lengthSq()), 0, 4);
+        const miss = rel.addScaledVector(vr, t).length();
+        if (miss > 45 && d > 45) continue;
+        const k = clamp(1 - t / 4, 0.2, 1) * (d < 45 ? 1 : clamp((45 - miss) / 30 + 0.3, 0, 1));
+        if (k > wk) {
+          wk = k;
+          worst = o;
+        }
+      }
+      if (worst) {
+        const away = _sep.copy(this.pos).sub(worst.pos);
+        let dy = Math.atan2(-away.x, -away.z) - wantYaw;
+        dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+        wantYaw += dy * wk * 0.6;
+        const up = groundClear < 140 || (Math.abs(away.y) > 2 ? away.y > 0 : this.id < worst.id); // (never a dive near the ground)
+        wantPitch = up ? Math.max(wantPitch, 0.35 * wk) : Math.min(wantPitch, -0.25 * wk);
+      }
     }
 
     // Terrain: pull up before the ground (looking ahead along the flight
@@ -331,7 +395,7 @@ export class EnemyJet extends Jet {
     const h = this.hunt;
     const mgr = this.manager;
     const ufos = mgr.ufos;
-    if (this.hijacked || !ufos || h.kills >= HUNT_MAX_KILLS) return false;
+    if (this.hijacked || this.leaving || !ufos || h.kills >= HUNT_MAX_KILLS) return false; // (Round 23: a squad flying off doesn't stop for one)
     if (h.ufo) {
       const u = h.ufo;
       h.t -= dt;
@@ -451,9 +515,12 @@ export class EnemyJetManager {
     // (opts.hostile: a hijacked fighter, flown for the aliens: a mission's.)
     const yaw = opts.toward || opts.hostile ? Math.atan2(-(p.x - x), -(p.z - z)) : Math.atan2(Math.sin(a), -Math.cos(a)) + (Math.random() - 0.5);
     // (Round 22) About a third of the patrols fly the Su-57 (another air force); a hijacked one is ours.
-    const jetType = opts.jetType || (!opts.hostile && Math.random() < 0.35 ? "su57" : undefined);
-    const jet = this.vehicles.create("enemyjet", { pos: [x, y, z], yaw, airborne: true, speed: 110, throttle: 0.7, hijacked: !!opts.hostile, jetType });
-    if (jet && opts.hostile) this.vehicles.onMessage?.("HIJACKED FIGHTER INBOUND! The aliens have taken one of ours.");
+    // (Round 23: the patrols every fighter type, PATROL_MIX; opts.quiet: a squad's, enemy-squads.js, says its own.)
+    const jetType = opts.jetType || (!opts.hostile ? pickType(PATROL_MIX) : undefined);
+    const sp = JET_TYPES[jetType];
+    const speed = sp && OWN_FLIGHT.has(jetType) ? Math.max(60, 110 * sp.speed) : 110;
+    const jet = this.vehicles.create("enemyjet", { pos: [x, y, z], yaw, airborne: true, speed, throttle: 0.7, hijacked: !!opts.hostile, jetType });
+    if (jet && opts.hostile && !opts.quiet) this.vehicles.onMessage?.("HIJACKED FIGHTER INBOUND! The aliens have taken one of ours.");
     return jet;
   }
 
@@ -474,15 +541,18 @@ export class EnemyJetManager {
       if (d > (j.mission ? 9000 : 4200)) veh.remove(j);
     }
     const max = this.allowed() ? Math.min(MAX_JETS, Math.round(this.config.count)) : 0;
-    // (A mission's fighter stays whatever the setting says.)
-    if (jets.length > max) {
-      const extra = jets.find((j) => !j.mission);
+    // (A mission's fighter stays whatever the setting says; Round 23: a squad's
+    // count apart, enemy-squads.js, but none with the setting at 0.)
+    const own = jets.filter((j) => !j.squad);
+    if (own.length > max) {
+      const extra = own.find((j) => !j.mission);
       if (extra) veh.remove(extra);
     }
+    if (max === 0) for (const j of jets) if (j.squad) veh.remove(j);
     this.timer -= dt;
     if (this.timer <= 0) {
       this.timer = 45 + Math.random() * 60;
-      if (jets.length < max && !this.player.dead) this.spawn({});
+      if (own.length < max && !this.player.dead) this.spawn({});
     }
   }
 

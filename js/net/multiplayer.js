@@ -34,6 +34,7 @@ import { Dogfight } from "./dogfight.js";
 import { ItemSync } from "./items.js";
 import { PvpSync } from "./pvp.js";
 import { CrateSync } from "./crates.js";
+import { TrafficSync } from "./traffic.js"; // (Round 23)
 import { ChestSync } from "./chests.js";
 import { FurnaceSync } from "./furnace.js";
 import { SeatSync } from "./seats.js";
@@ -71,6 +72,7 @@ export class Multiplayer {
 
     this.pvpSync = this.addModule(new PvpSync(this));
     this.crates = this.addModule(new CrateSync(this));
+    this.traffic = this.addModule(new TrafficSync(this)); // (Round 23: the air traffic)
     this.chests = this.addModule(new ChestSync(this));
     this.furnaces = this.addModule(new FurnaceSync(this));
     net.onClosed = (reason) => this._ended(reason);

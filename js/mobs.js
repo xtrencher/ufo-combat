@@ -55,6 +55,7 @@ import { WITHER_SKELETON_SKULL } from "./content/mobs-vanilla.js";
 import { DIMS, PORTAL_BLOCKS } from "./dim-registry.js";
 import * as NetherGen from "./dim-nether.js";
 import { ALIEN_SPECIES, ALIEN_MUZZLES, raceThink, raceFire } from "./alien-races.js"; // (Round 23)
+import { sheltered } from "./shelter.js"; // (Round 23)
 
 const VANILLA_BLAST_POWER = { creeper: 3, tnt: 4, ghast: 1, end_crystal: 6, end_respawn: 5 }; // (a Survival world's blasts: explosion(); Round 12: a ghast's fireball)
 
@@ -1626,6 +1627,7 @@ export class MobManager {
     const p = this.player;
     // (Round 11) Invisible (a potion): seen only close by (vanilla: about 2 blocks).
     if (m && p.effectLevel?.("invisibility") > 0 && Math.hypot(p.position.x - m.pos.x, p.position.z - m.pos.z) > 2) return false;
+    if (sheltered(p)) return false; // (Round 23: inside a tank: left alone)
     return !p.dead && (!p.creative || !!m?.spec.alien);
   }
 
@@ -1977,7 +1979,7 @@ export class MobManager {
   // A player this creature will go for: alive, not in Creative, within
   // `range` and 10 blocks up or down; or null.
   _foeInRange(m, t, range) {
-    if (!t || t.dead || t.gone || (t.creative && !m.spec.alien)) return null;
+    if (!t || t.dead || t.gone || (t.creative && !m.spec.alien) || sheltered(t)) return null; // (Round 23: sheltered: in a tank)
     const p = t.position;
     if (Math.abs(p.y - m.pos.y) > 10 || Math.hypot(p.x - m.pos.x, p.z - m.pos.z) > range) return null;
     return t;
@@ -3512,7 +3514,7 @@ export class MobManager {
   // Player `t` as a target of creature `m`: alive, here, not in Creative,
   // within `range` across; invisible, only up close.
   _mayTarget(m, t, range) {
-    if (!t || t.dead || t.gone || t.creative) return false;
+    if (!t || t.dead || t.gone || t.creative || sheltered(t)) return false; // (Round 23: sheltered: in a tank)
     const p = t.position;
     const d = Math.hypot(p.x - m.pos.x, p.z - m.pos.z);
     if (d > range) return false;

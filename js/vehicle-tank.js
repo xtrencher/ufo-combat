@@ -101,9 +101,14 @@ const CHASE_TILT = 0.12; // (the chase view's look down past the turret)
 // (Round 20.B: faster, "especially the Tiger": the battle tank 14 -> 17.5
 // (+25%), the Tiger 8.5 -> 13 (+53%), reverse, acceleration and the hull's
 // turn with them.)
+// (Round 23: the player asked for faster shells: the guns' muzzle speed
+// doubled, 240 -> 480 (Tiger) and 300 -> 600 (battle tank); every round
+// scales with it (TANK_AMMO), the gravity on a shell is unchanged, so a
+// shell drops a quarter as much over the same range. The AI's tanks keep
+// their old, dodgeable shells: tanks.js ENEMY_SHELL.speedK.)
 export const TANK_TYPES = {
-  tiger: { id: "tiger", name: "Tiger heavy tank", short: "heavy WWII tank: thick armour, the long 88", paint: "grey", maxHealth: 460, speed: 13, reverse: 5.2, accel: 3.9, brake: 11, turn: 0.6, traverse: 0.42, elev: 0.28, minPitch: -0.14, maxPitch: 0.3, reload: 5, shellSpeed: 240, damage: 85, ufoDamage: 130, blast: 5.5, look: 9.5, zoom: 26, camBack: 13, camUp: 5.2, coax: 0.1, mass: 4 },
-  mbt: { id: "mbt", name: "Main battle tank", short: "modern tank: fast, a stabilised 120 mm gun", paint: "olive", maxHealth: 400, speed: 17.5, reverse: 6.8, accel: 5.2, brake: 14, turn: 0.82, traverse: 0.85, elev: 0.45, minPitch: -0.16, maxPitch: 0.36, reload: 4, shellSpeed: 300, damage: 80, ufoDamage: 120, blast: 5, look: 9, zoom: 18, camBack: 14, camUp: 5.5, coax: 0.085, mass: 4 },
+  tiger: { id: "tiger", name: "Tiger heavy tank", short: "heavy WWII tank: thick armour, the long 88", paint: "grey", maxHealth: 460, speed: 13, reverse: 5.2, accel: 3.9, brake: 11, turn: 0.6, traverse: 0.42, elev: 0.28, minPitch: -0.14, maxPitch: 0.3, reload: 5, shellSpeed: 480, damage: 85, ufoDamage: 130, blast: 5.5, look: 9.5, zoom: 26, camBack: 13, camUp: 5.2, coax: 0.1, mass: 4 },
+  mbt: { id: "mbt", name: "Main battle tank", short: "modern tank: fast, a stabilised 120 mm gun", paint: "olive", maxHealth: 400, speed: 17.5, reverse: 6.8, accel: 5.2, brake: 14, turn: 0.82, traverse: 0.85, elev: 0.45, minPitch: -0.16, maxPitch: 0.36, reload: 4, shellSpeed: 600, damage: 80, ufoDamage: 120, blast: 5, look: 9, zoom: 18, camBack: 14, camUp: 5.5, coax: 0.085, mass: 4 },
 };
 
 // (Round 20.B) The main gun's rounds. The player: "add different kinds of
@@ -122,7 +127,7 @@ export const TANK_TYPES = {
 export const TANK_AMMO = {
   ap: { id: "ap", name: "AP", label: "AP shell", damage: 1.45, ufoDamage: 1.25, blast: 0.6, look: 0.8, speed: 1, reload: 1 },
   he: { id: "he", name: "HE", label: "HE shell", damage: 0.7, ufoDamage: 0.85, blast: 1.6, look: 1.6, speed: 0.8, reload: 1.3 },
-  super: { id: "super", name: "SUPER", label: "SUPER shell", abs: { damage: 380, ufoDamage: 650, radius: 14, look: 42, speed: 150 }, reload: 1.4, superReload: 15 },
+  super: { id: "super", name: "SUPER", label: "SUPER shell", abs: { damage: 380, ufoDamage: 650, radius: 14, look: 42, speed: 300 }, reload: 1.4, superReload: 15 }, // (Round 23: 150 -> 300 m/s)
 };
 export const AMMO_ORDER = ["ap", "he", "super"];
 const AMMO_SWAP = 1; // (Round 20.B) s to swap a loaded round for another kind
@@ -202,6 +207,26 @@ export function ballisticPitch(dx, dy, v, g = SHELL_G) {
   if (disc < 0 || dx < 1e-3) return dx < 1e-3 ? Math.atan2(dy, 1e-3) : null;
   return Math.atan((v2 - Math.sqrt(disc)) / (g * dx));
 }
+
+// (Round 23) The elevation that reaches the farthest point a shell at speed
+// v can reach on the line to (dx, dy): for a point out of its range (the
+// shell comes down short, on the way there).
+export function reachPitch(dx, dy, v, g = SHELL_G) {
+  let lo = 0;
+  let hi = 1;
+  for (let i = 0; i < 18; i++) {
+    const m = (lo + hi) / 2;
+    if (ballisticPitch(dx * m, dy * m, v, g) !== null) lo = m;
+    else hi = m;
+  }
+  return ballisticPitch(dx * lo, dy * lo, v, g) ?? Math.PI / 4;
+}
+// (Round 23) Nothing under the crosshair (the sky, a far haze): the gun is
+// laid for this range along the line of sight (the battle sight), so the
+// shell crosses the crosshair there. (It used to aim at the rangefinder's
+// 1200-block limit, which a slow round could not reach: the SUPER shell
+// went up at the gun's top elevation and flew far over everything.)
+export const BATTLE_SIGHT = 500;
 
 // ---------- Sounds (built here on the game's audio context) ----------
 
@@ -344,7 +369,11 @@ export class ShellSystem {
     for (let i = this.shells.length - 1; i >= 0; i--) {
       const s = this.shells[i];
       s.age += dt;
-      s.vel.y -= SHELL_G * dt;
+      // (Round 23: half the gravity before the step and half after it: the
+      // exact parabola at any frame rate, the one the fire control works out.
+      // The whole of it before the step put a shell up to a block under the
+      // aim at long range, more at a low frame rate.)
+      s.vel.y -= SHELL_G * dt * 0.5;
       const speed = s.vel.length();
       const step = speed * dt;
       const dir = _sd.copy(s.vel).divideScalar(speed || 1);
@@ -405,6 +434,7 @@ export class ShellSystem {
         continue;
       }
       s.pos.addScaledVector(dir, step);
+      s.vel.y -= SHELL_G * dt * 0.5; // (Round 23: the second half, see above)
       // The tracer: a hot point and a streak behind it; a thin trail of smoke.
       // (Round 20.B: an HE round's is orange; the super round's a big red-hot
       // ball with a white core and a thick trail of smoke, easy to follow.)
@@ -543,6 +573,9 @@ export class GroundVehicle extends Vehicle {
     this.hull = null; // (no aircraft hull: an oriented box, see raycast below)
     this.mass = spec.mass ?? 4;
     this.isGround = true;
+    // (Round 23) A closed, armoured hull: the creatures leave a player inside
+    // it alone (js/shelter.js). Not the missile truck's open cab.
+    this.enclosed = opts.enclosed ?? !/tel$/.test(this.type);
     this.cameraModes = ["chase", "sight"];
     this.q = new THREE.Quaternion();
     if (Array.isArray(data.pos)) this.pos.fromArray(data.pos);
@@ -1548,14 +1581,33 @@ export class GroundVehicle extends Vehicle {
   // The world direction to fire along to land on point p (the shell's arc
   // from the muzzle): the line of sight raised by the elevation the range
   // needs. Returns the elevation added (radians) in this.superElev.
-  _aimAt(p, out) {
+  // (Round 23) `lead`: the player's fire control also allows for the hull's
+  // own motion (a shell leaves with the tank's speed added: fireGun), so a
+  // shell fired on the move still lands on the aim. A point out of the
+  // round's reach gets the elevation for the farthest point it can reach on
+  // the way there (it used to get 45 degrees: the gun went to its top
+  // elevation and the shell flew far over everything).
+  _aimAt(p, out, lead = false) {
     const from = this.muzzleWorld(_w);
-    const dx = p.x - from.x;
-    const dz = p.z - from.z;
-    const flat = Math.hypot(dx, dz);
-    const los = Math.atan2(p.y - from.y, flat);
-    const el = ballisticPitch(flat, p.y - from.y, this.shellSpeed) ?? Math.PI / 4;
-    this.superElev = el - los;
+    const v = this.shellSpeed;
+    let tx = p.x;
+    let tz = p.z;
+    const dy = p.y - from.y;
+    let el = 0;
+    let dx = 0;
+    let dz = 0;
+    for (let i = 0; i < (lead ? 3 : 1); i++) {
+      dx = tx - from.x;
+      dz = tz - from.z;
+      const flat = Math.hypot(dx, dz);
+      el = ballisticPitch(flat, dy, v) ?? reachPitch(flat, dy, v);
+      if (!lead) break;
+      // (Where the target would have to be with the hull standing still: the time of flight times the hull's speed back.)
+      const tof = flat / Math.max(1, v * Math.cos(el));
+      tx = p.x - this.vel.x * tof;
+      tz = p.z - this.vel.z * tof;
+    }
+    this.superElev = el - Math.atan2(dy, Math.hypot(p.x - from.x, p.z - from.z));
     const yaw = Math.atan2(-dx, -dz);
     return out.set(-Math.sin(yaw) * Math.cos(el), Math.sin(el), -Math.cos(yaw) * Math.cos(el));
   }
@@ -1565,7 +1617,8 @@ export class GroundVehicle extends Vehicle {
   impactPoint(out = new THREE.Vector3(), maxT = 4) {
     const mgr = this.manager;
     const p = this.muzzleWorld(_ip);
-    const vel = this.gunDir(_iv).multiplyScalar(this.shellSpeed);
+    // (Round 23: with the hull's speed, as fireGun adds it.)
+    const vel = this.gunDir(_iv).multiplyScalar(this.shellSpeed).add(_id.set(this.vel.x, 0, this.vel.z));
     const dt = 0.08;
     for (let t = 0; t < maxT; t += dt) {
       vel.y -= SHELL_G * dt * 0.5;
@@ -1991,8 +2044,10 @@ export class Tank extends GroundVehicle {
     const look = _look.set(-Math.sin(this.lookYaw) * Math.cos(vp), Math.sin(vp), -Math.cos(this.lookYaw) * Math.cos(vp));
     const range = this._rangefind(cam, look, 1200);
     this.range = range;
-    this.aimPoint.copy(cam).addScaledVector(look, range);
-    const want = this._aimAt(this.aimPoint, new THREE.Vector3());
+    // (Round 23: the sky under the crosshair: the battle sight's range; and
+    // the hull's own motion allowed for: the shell lands on the crosshair.)
+    this.aimPoint.copy(cam).addScaledVector(look, this.rangeHit ? range : BATTLE_SIGHT);
+    const want = this._aimAt(this.aimPoint, new THREE.Vector3(), true);
     this.aimError = this._traverse(dt, want);
     this.camYaw = this.lookYaw;
     this.camPitch = this.lookPitch;
@@ -2003,7 +2058,7 @@ export class Tank extends GroundVehicle {
       const A = this.ammoStats;
       const sup = pick === "super";
       mgr.audio?.playSalvoPip?.(sup ? 2 : 1, 3);
-      mgr.onMessage?.(`${A.label.toUpperCase()} loading${sup && this.superT > 0 ? ` (the super round in ${Math.ceil(this.superT)} s)` : ""}: ${sup ? `a huge blast (${A.radius} blocks), slow: it arcs, ${A.superReload} s to reload` : pick === "he" ? `explosive: a wide blast (${A.radius} blocks) that blows up blocks` : "armour-piercing: a heavy hit, a small blast"} (X: next shell)`);
+      mgr.onMessage?.(`${A.label.toUpperCase()} loading${sup && this.superT > 0 ? ` (the super round in ${Math.ceil(this.superT)} s)` : ""}: ${sup ? `a huge blast (${A.radius} blocks), slower than AP, ${A.superReload} s to reload` : pick === "he" ? `explosive: a wide blast (${A.radius} blocks) that blows up blocks` : "armour-piercing: a heavy hit, a small blast"} (X: next shell)`);
     }
     // Fire.
     if (p.has("mouse0") || input.buttons[0]) {
@@ -2162,6 +2217,7 @@ export class Tank extends GroundVehicle {
     if (vh) d = vh.distance;
     const uh = mgr.ufos?.raycast(from, dir, d);
     if (uh) d = uh.distance;
+    this.rangeHit = d < max; // (Round 23: something there, not the sky)
     return Math.max(8, d);
   }
 
@@ -2189,13 +2245,17 @@ export class Tank extends GroundVehicle {
     // (In the sight the gun is out of view: hidden, so it doesn't fill the picture.)
     if (this.model.barrel) this.model.barrel.visible = this.sight <= 0.5;
     if (this.sight > 0.5) {
-      // The sight: along the gun's line of sight (the bore less the
-      // elevation the fire control has put on for the range).
+      // (Round 23) The sight looks where the mouse aims (a stabilised sight:
+      // the gun is laid to it by the fire control), so its centre is the aim
+      // and a shell lands on it once the gun is on (the gun's circle shows
+      // where one would land meanwhile). It used to look along the bore less
+      // the fire control's elevation for the range under the crosshair: the
+      // view lagged the turret, and with the gun at its top elevation it
+      // looked down while the aim was in the sky: the player then aimed the
+      // sight onto the target with the rangefinder in the sky (1200 blocks),
+      // and the shells (the SUPER shell's most) flew far over it.
       this._viewOrigin(camera.position);
-      const d = this.gunDir(_v);
-      const yaw = Math.atan2(-d.x, -d.z);
-      const pitch = Math.asin(clamp(d.y, -1, 1)) - (this.superElev || 0);
-      camera.quaternion.setFromEuler(_e.set(pitch, yaw, 0, "YXZ"));
+      camera.quaternion.setFromEuler(_e.set(this.lookPitch, this.lookYaw, 0, "YXZ"));
       this._camPos.copy(camera.position);
     } else {
       // Chase: behind and above the turret, looking where the mouse aims.
@@ -2246,7 +2306,7 @@ export class Tank extends GroundVehicle {
       }
     }
     P.gun.setAttribute("transform", `translate(${gx.toFixed(1)},${gy.toFixed(1)})`);
-    P.gun.style.display = sight ? "none" : "block";
+    P.gun.style.display = "block"; // (Round 23: in the sight too: where the gun is laid now)
     P.gun.setAttribute("stroke", left > 0 ? "rgba(255,190,90,0.9)" : "rgba(120,255,150,0.95)");
     // The sight's stadia (rebuilt when the window's size changes).
     P.stadia.style.display = sight ? "block" : "none";
@@ -2260,7 +2320,7 @@ export class Tank extends GroundVehicle {
       P.cross.style.display = "none";
     } else P.cross.style.display = "block";
     // (Round 15: a vehicle of its own guns says its own: the AA's, tanks.js.)
-    const txt = this.overlayText ? this.overlayText(sight) : `${sight ? `RANGE ${Math.round(this.range)} m  ` : ""}${this.ammoStats.name} ${left > 0 ? `RELOAD ${left.toFixed(1)}` : "READY"}`;
+    const txt = this.overlayText ? this.overlayText(sight) : `${sight ? `RANGE ${this.rangeHit === false ? "----" : Math.round(this.range)} m  ` : ""}${this.ammoStats.name} ${left > 0 ? `RELOAD ${left.toFixed(1)}` : "READY"}`;
     if (P.read._t !== txt) {
       P.read._t = txt;
       P.read.textContent = txt;
