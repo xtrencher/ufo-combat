@@ -17,10 +17,11 @@ import { FY, DECK, SPOTS, HIDE_SPOTS, roomAt } from "./ufo-interior-level.js";
 
 // Race ids per role, the first known one wins (the last: today's aliens).
 export const CREW_RACES = {
-  scientist: ["grey_scientist", "gray", "alien_gray"],
-  grunt: ["green_grunt", "green", "alien"],
-  flanker: ["blue_scout", "blue", "alien_blue"],
-  brute: ["red_brute", "red", "alien_red"],
+  // (Round 23) The new races (js/alien-races.js) mixed in: a role takes one of its known kinds at random.
+  scientist: ["alien_gray", "alien_seer", "alien_jelly"],
+  grunt: ["alien", "alien_saurian", "alien_skitter"],
+  flanker: ["alien_blue", "alien_skitter"],
+  brute: ["alien_red", "alien_brute", "alien_golem"],
   captain: ["alien_captain", "captain", "alien_red"],
 };
 
@@ -134,8 +135,10 @@ export class UfoCrew {
     for (const id of ids) {
       const known = reg && (reg instanceof Map ? reg.has(id) : typeof reg === "object" && Object.hasOwn(reg, id));
       if (known && typeof g.spawnAlien === "function") return { id, via: "race" };
-      if (specOf(id)) return { id, via: "mob" };
     }
+    // (Round 23) Any of the role's mob kinds the game knows, picked at random (a varied crew).
+    const kinds = ids.filter((id) => specOf(id));
+    if (kinds.length) return { id: kinds[Math.floor(Math.random() * kinds.length)], via: "mob" };
     return { id: "alien", via: "mob" };
   }
 
