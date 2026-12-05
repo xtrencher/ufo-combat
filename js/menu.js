@@ -45,7 +45,7 @@ export const CONTROLS = [
   ["Vehicles (Mods on)", [
     ["F", "Board a vehicle nearby / get out (in the air: eject with a parachute)"],
     ["Airports", "Jets are not called in: walk to a jet parked at an airport (F3 shows the nearest) and press F to climb in"],
-    ["F5", "Vehicle camera views"],
+    ["P (or F5)", "Change the view: a jet or plane chase / cockpit (first person, with its instruments, HUD and gun cross), a helicopter chase / gunner / cockpit, a UFO chase / cockpit (from its bridge) / far / belly, a tank chase / sight; a passenger chase / pilot's view / seat"], // (Round 23: P, as F5 is a media key on many laptops)
     ["I", "Stats and controls of the vehicle you are in"],
   ]],
   ["Your UFO", [
@@ -61,6 +61,7 @@ export const CONTROLS = [
     ["R", "Teleport dash: the ship streaks along the view in a split second; hold R to keep streaking (no distance limit). Distance and travel time, or off, in Settings > Vehicles"],
     ["B", "Superweapon: after a short charge, a huge laser straight down"],
     ["G", "Ghost mode on / off: fly through terrain, burning a tunnel"],
+    ["P (or F5)", "Views: chase / cockpit (first person from the bridge under the dome: the crosshair is the aim, every weapon works) / far / belly"], // (Round 23)
   ]],
   ["Fighter jet, B-2 bomber and SR-71", [
     ["Mouse", "Steer (flight assist: fly toward the crosshair)"],
@@ -98,7 +99,7 @@ export const CONTROLS = [
     ["Esc", "Pause menu (settings, mods, missions, stats)"],
     ["F1", "Hide the HUD"],
     ["F3", "Debug info"],
-    ["F5", "Camera: first person / third person behind / in front (facing you)"],
+    ["P (or F5)", "Camera: first person / third person behind / in front (facing you); in a vehicle, its views"], // (Round 23)
     ["Tab (hold, online)", "Scoreboard: players, pings, Dogfight kills"],
   ]],
 ];

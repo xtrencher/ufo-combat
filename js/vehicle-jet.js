@@ -47,6 +47,7 @@ import { LAYER_FX } from "./layers.js"; // (Round 20: the laser's beam)
 import { PLANE_TYPES, PLANE_GEAR, PLANE_LASER } from "./plane-specs.js"; // (Round 22: more aircraft)
 import { createPlaneModel } from "./plane-models.js";
 import * as PF from "./plane-features.js";
+import { cockpitEye, showCockpit } from "./cockpit.js"; // (Round 23: the cockpits' interiors)
 
 export const JET_DEFAULTS = { maxSpeed: 300, accel: 1, turnRate: 1, stallSpeed: 42, assist: true, airborne: false, aimAssist: true };
 const G = 14; // gravity on the jet (blocks/s^2)
@@ -3022,10 +3023,11 @@ export class Jet extends Vehicle {
     this.model.canopy.visible = mode !== "cockpit";
     if (PF.camera(this, camera)) return; // (Round 22: the AC-130's gunner, in the orbit)
     if (mode === "cockpit") {
-      const st = this.spec.seat;
       // (Round 16) At the pilot's eyes, just ahead of the visor: from behind
       // the helmet (the model's pilot) the view was half blacked out by it.
-      camera.position.set(st[0], st[1] + 0.08, st[2] - 0.3).applyQuaternion(this.q).add(this.pos);
+      // (Round 23) Each type's own eye, and its cockpit's interior: js/cockpit.js.
+      cockpitEye(this, camera.position);
+      showCockpit(this, dt);
       // The cockpit looks along the nose; free look and a locked target turn the view.
       camera.quaternion.copy(this.q);
       if (this.freeLook || Math.abs(this.lookYaw) + Math.abs(this.lookPitch) > 0.01) camera.quaternion.multiply(_q.setFromEuler(_e.set(this.lookPitch, this.lookYaw, this.lookRoll || 0, "YXZ")));

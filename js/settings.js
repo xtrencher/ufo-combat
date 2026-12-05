@@ -13,6 +13,8 @@
 // behavior (render distance, graphics preset and options, time of day) keep
 // hand-written rows in index.html and plug into the same group reset.
 
+import { SKINS } from "./skin-list.js"; // (Round 23)
+
 export const DIFFICULTIES = ["peaceful", "easy", "normal", "hard"];
 
 // Damage dealt to the player by creatures, per difficulty. Peaceful also
@@ -88,6 +90,8 @@ export const SCHEMA = [
   { key: "statsOverlay", group: "gameplay", type: "checkbox", label: "Stats on the HUD (UFOs shot down, play time)", def: false },
   // (Round 21) The mission chain: the next mission right after the last one, until stopped.
   { key: "missionChain", group: "gameplay", type: "checkbox", label: "Missions start one after another (no waiting)", def: true, hint: "A Missions world: the next mission starts about 3 seconds after the last one ends. Off: they stop (start one from the board, M). Shift+M stops or resumes them at any time." },
+  // (Round 23) The player's skin (js/skin-list.js; the picker with its preview: js/skin-picker.js).
+  { key: "skin", group: "gameplay", type: "select", label: "Player skin", choices: SKINS.map((k) => [k.id, k.name]), def: "default", sub: "Your look", hint: "How you look in the third-person views (P or F5 on foot), in a boat or a minecart, and to the other players online." },
 
   // ----- Weapons -----
   { key: "explosionScale.grenade", creativeOnly: true, id: "explosion-grenade", group: "weapons", type: "range", label: "Grenade blast size", min: 0.4, max: 2, step: 0.05, def: 1, fmt: times, static: true },

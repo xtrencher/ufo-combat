@@ -20,6 +20,7 @@ import { Interp, r2, r3, vec2, vec1 } from "./interp.js";
 import { RATES } from "./config.js";
 import { HOST_PID } from "./session.js";
 import { layDown, standUp } from "../sleep.js";
+import { validSkin } from "../skin-list.js"; // (Round 23)
 
 export const PF = { ground: 1, sneak: 2, dead: 4, fly: 8, chute: 16, water: 32, sprint: 64, creative: 128, sleep: 256 };
 
@@ -53,6 +54,8 @@ export class RemotePlayer {
     this.heldId = 0;
     this.swing = 1;
     this.vehicleNid = 0;
+    this.skin = "default"; // (Round 23) their skin (js/skin-list.js), in every state ("sk"; none: the default)
+    this.sprinting = false;
     this.heard = false; // a state has arrived
     this.dim = 0; // (Round 12) the dimension they are in (code, js/dim-registry.js)
     this.lastHeard = 0;
@@ -96,6 +99,7 @@ export class RemotePlayer {
       this.dead = !!(f & PF.dead);
       this.creative = !!(f & PF.creative);
       this.sleeping = !!(f & PF.sleep) && !this.dead;
+      this.skin = validSkin(msg.sk); // (Round 23)
     }
   }
 
@@ -120,6 +124,7 @@ export class RemotePlayer {
     this.flying = !!(f & PF.fly);
     this.inWater = !!(f & PF.water);
     this.parachute = !!(f & PF.chute);
+    this.sprinting = !!(f & PF.sprint); // (Round 23: the sprint's lean)
     this.heldId = st.h | 0;
     this.swing = Number.isFinite(st.sw) ? st.sw : 1;
     this.bowDraw = Number.isFinite(st.bw) ? st.bw : 0;
@@ -138,6 +143,7 @@ export class RemotePlayer {
     const veh = this.vehicle;
     const inVehicle = !!veh || !!this.vehicleNid;
     const light = g.world.lightAt(this.position.x, this.position.y + 1, this.position.z);
+    if (this.avatar.skin !== this.skin) this.avatar.setSkin(this.skin); // (Round 23)
     this.avatar.update(dt, this, light, { visible: !inVehicle && !this.dead, swing: this.swing, heldId: this.heldId, bowDraw: this.bowDraw, shots: this.shots });
     if (this.sleeping) layDown(this.avatar, this);
     else if (this.avatar.root.rotation.x) standUp(this.avatar);
@@ -292,6 +298,7 @@ export class PlayerSync {
       fx: g.held?.shots ?? 0,
       hp: Math.round(p.health + (p.absorption || 0)),
       veh: veh?.net?.nid || 0,
+      ...(p.skin && p.skin !== "default" ? { sk: p.skin } : {}), // (Round 23: the skin; none is the default)
     };
   }
 

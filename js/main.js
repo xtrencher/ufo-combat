@@ -110,6 +110,7 @@ import { WorldLock } from "./world-lock.js"; // (Round 17: one tab per world)
 import { StorageUI } from "./storage-ui.js"; // (Round 20: a full storage's warning, the saved worlds)
 import { ColossusManager, colossusAimTargets } from "./colossi.js"; // (Round 21: the giant horror creatures)
 import { ColossusSync } from "./net/colossi.js"; // (Round 21)
+import { installCameraViews, isCameraKey, FOOT_VIEWS } from "./camera-views.js"; // (Round 23: P for the views, cockpits, skins)
 
 // ---------- Seed ----------
 // ?seed=N opens that world. Without it, the last world played is loaded
@@ -1558,6 +1559,8 @@ vehicles.onExit = () => {
   player.syncCamera();
   playerDirty = true;
 };
+// (Round 23) P (or F5) for the views, the hints, the cockpits' upkeep, the skins.
+const cameraViews = installCameraViews({ player, vehicles, avatar, settingsPanel, getState: () => gameState });
 vehicles.onPilotKilled = (cause, v) => {
   // (Online: shot down by another player lately, or crashed while they were on your tail.)
   if (v.lastHitByPid && v.lastHitByPid !== net.pid && performance.now() - (v.lastHitByT ?? 0) < 12000) {
@@ -3566,13 +3569,14 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   // F1 / F3 / F5 would otherwise open help, find, or reload the page.
-  if (e.code === "F1" || e.code === "F3" || e.code === "F5") {
+  // (Round 23) P changes the view as F5 does (F5 is a media key on many laptops).
+  if (e.code === "F1" || e.code === "F3" || e.code === "F5" || isCameraKey(e)) {
     e.preventDefault();
     if (gameState !== "playing" || e.repeat) return;
     if (e.code === "F1") toggleHud();
     else if (e.code === "F3") toggleDebug();
     else if (vehicles.active) toast(`Camera: ${vehicles.cycleCamera()}`, 1.2); // (Round 18: a passenger's cameras too)
-    else player.cycleCamera();
+    else toast(`Camera: ${FOOT_VIEWS[player.cycleCamera()]}`, 1.2); // (Round 23: say which)
     return;
   }
   if (gameState !== "playing") return;
@@ -4330,6 +4334,7 @@ window.__ufo = window.__voxelands = {
   hud,
   held,
   avatar,
+  cameraViews, // (Round 23)
   xp,
   sleep,
   settings,
