@@ -95,6 +95,7 @@ import { oreXp, protectedDamage, nightVisionFactor } from "./survival.js";
 import { LIB } from "./content/base.js";
 import { shieldRaised, shieldInOffhand } from "./content/items-vanilla.js";
 import { DimensionManager, loadDimensionEdits, savedDimension, END_PLATFORM } from "./dimensions.js";
+import { UfoInterior } from "./ufo-interior.js"; // (Round 23: swallowed by a UFO)
 import { DIMS, scaleBetween } from "./dim-registry.js"; // (Round 18: the teleports)
 import { NetherPortals } from "./portal.js";
 import { NetherAtmosphere } from "./nether-fx.js";
@@ -1018,7 +1019,8 @@ ufos.onShotDown = (u, byPlayer) => {
     lootFor("ufo", u.size, u.pos, { into: u.absorbed });
   }
 };
-ufos.onAbductPlayer = () => {
+ufos.onAbductPlayer = (u) => {
+  if (game.ufoInterior?.tryStart(u)) return; // (Round 23: sometimes they wake up inside the ship, js/ufo-interior.js)
   stats.add("abducted");
   player.damage(9999, "abducted", { pierce: true });
 };
@@ -2215,6 +2217,7 @@ function playerState() {
     ...dims.serialize(), // (Round 12) the dimension the player is in, the other dimensions' state
     ...space.serialize(), // (Round 15) the landing sites; mid-trip: back at the pad it left from
     end: endGame.serialize(), // (Round 12) the dragon's fight (js/dragon.js)
+    ...game.ufoInterior?.saveOverride(), // (Round 23: inside the swallowing UFO: saved on the ground where it happened)
   };
 }
 
@@ -3965,7 +3968,7 @@ const game = {
     // brought back on a rejoin; applyPlayerData puts them on the ground.)
     const air = vehicles.active || player.parachute || space.busy; // (Round 15: on a trip through space)
     const kept = mp.dogfight?.keptInventory;
-    return { inv: kept ? kept.slots : serializeInvWithCursor(), armor: kept ? kept.armor : inventory.serializeArmor(), modStash: mods.serialize(), sel: kept ? kept.sel : inventory.selected, health: player.dead ? MAX_HEALTH : player.health, absorb: player.dead ? 0 : player.absorption, pos: player.dead ? null : [round3(p.x), air ? null : round3(p.y), round3(p.z)], loadout: loadoutGiven, surv: vanillaRules() && !player.dead ? player.serializeSurvival() : undefined, bed: vanillaRules() ? sleep.serialize() : undefined, dim: dims.dim !== "overworld" ? dims.dim : undefined };
+    return { inv: kept ? kept.slots : serializeInvWithCursor(), armor: kept ? kept.armor : inventory.serializeArmor(), modStash: mods.serialize(), sel: kept ? kept.sel : inventory.selected, health: player.dead ? MAX_HEALTH : player.health, absorb: player.dead ? 0 : player.absorption, pos: player.dead ? null : [round3(p.x), air ? null : round3(p.y), round3(p.z)], loadout: loadoutGiven, surv: vanillaRules() && !player.dead ? player.serializeSurvival() : undefined, bed: vanillaRules() ? sleep.serialize() : undefined, dim: dims.dim !== "overworld" ? dims.dim : undefined, ...game.ufoInterior?.guestOverride() }; // (Round 23)
   },
   applyPlayerData(d) {
     if (!d || typeof d !== "object") return;
@@ -4206,6 +4209,10 @@ game.endGame = endGame;
 // (Round 15) Space: the rocket's trip to orbit, the Moon and Mars, their skies and rules (js/space.js, js/rocket.js).
 const space = new SpaceSystem(game, { dims, mp, renderer });
 game.space = space;
+// (Round 23) Swallowed by a UFO: the story level inside the ship (js/ufo-interior.js).
+const ufoInterior = new UfoInterior(game, { dims, mp });
+ufoInterior.load(savedPlayer?.ufoInt);
+game.ufoInterior = ufoInterior;
 // (Round 12: the host's dimension the host's; another dimension the guest's who simulates it there, js/dimensions.js.)
 natureSim.fire.enabled = () => dims.simulatesWorld(); // (a guest's fires burn at the host; the results arrive as edits)
 redstone.enabled = () => dims.simulatesWorld(); // (a guest's levers and buttons reach the host as edits; the results come back as edits)
@@ -4671,7 +4678,7 @@ function updateHints(dt) {
   else if (v?.type === "ufo") hint("ufo", "WASD + Space/Shift fly, wheel: speed. LMB: the ship's weapon, hold RMB: beam, hold R: streak.", 6);
   else if (v?.type === "heli") hint("heli", "Wait for the rotor, then Space lifts off. W/S tilt, A/D turn, Q/E sidestep; the mouse aims. LMB gun, RMB rockets, X: Hellfires, C flares.", 7);
   if (!v && ufos.lastHum < 260) hint("ufo-sighted", "A UFO! If its blue beam catches you, run out of the light (or shoot it down).", 5);
-  if (!v && mobs.countKind("alien") > 0) hint("aliens", "Aliens! Their lasers hurt: keep moving, and hit back (bow, sword, or better).", 5);
+  if (!v && mobs.countKind("alien") > 0 && !ufoInterior.active) hint("aliens", "Aliens! Their lasers hurt: keep moving, and hit back (bow, sword, or better).", 5); // (Round 23: not the ship's crew)
   if (!v && itemInfo(inventory.selectedStack?.id)?.weapon?.kind === "bow") hint("bow", "The bow: hold right click to draw (a full draw in a second), let go to shoot. Arrows drop with distance.", 5);
   if (!v && itemInfo(inventory.selectedStack?.id)?.armor) hint("armor", "Armor: right click to put it on (or drag it into an armor slot in the inventory). It turns away a share of the damage.", 6);
   const wk = itemInfo(inventory.selectedStack?.id)?.weapon?.kind;
@@ -4963,6 +4970,7 @@ function simulate(dt, frameTime) {
   dims.update(dt); // (Round 12: portals, a travel's arrival)
   updateTeleportCarry(); // (Round 18: a vehicle that went along with a teleport)
   space.update(dt); // (Round 15: the rocket's trip, the planets' skies and air)
+  ufoInterior.update(dt, running && gameState === "playing"); // (Round 23)
   netherPortals.update(dt); // (Round 12: the nether portals, js/portal.js)
   netherAir.update(dt);
   mp.update(dt);
@@ -5008,6 +5016,7 @@ function animate() {
 const hacks = new HackSystem({ player, world, scene, camera, effects, weapons, interaction, mobs, ufos, vehicles, nuke, sky, audio, avatar, mp, net, seed: SEED, getState: () => gameState, toast, sendTime: () => mp.active && net.isHost && net.broadcast({ t: "time", time: sky.time, scale: sky.timeScale ?? 1, locked: !!sky.locked, ts: net.time }) });
 new HacksUI(hacks, { openScreen, screens, audio });
 window.__voxelands.hacks = hacks;
+window.__voxelands.ufoInterior = ufoInterior; // (Round 23: the tests' handle)
 
 // Vehicles last: the player may have saved while seated in one.
 if (savedPlayer?.vehicles) vehicles.load(savedPlayer.vehicles);
