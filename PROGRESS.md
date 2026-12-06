@@ -3251,3 +3251,65 @@ The owner: mobs attack you inside a tank; in the V gunner sight the shells don't
 - **Tests:** tools/r23-vehicles-tests.mjs (new, port 12600+, peer +50; `--node`, `--solo`, `--verbose`, `SHOTS=dir`). Updated on purpose: tools/unit-tests.mjs ("no heavy crate weapons early" is tier 0 now; a tier-1 crate gives the bazooka in 30-65% and never the air strike or sniper).
 - **Results:** r23-vehicles 15/15 over the runs (Node 4: shell speeds and reach, crate rates, airports, the patrol mix; browser 11: the sight 24 shots MBT/Tiger x AP/HE/SUPER at 40-800 blocks, worst 0.05 off the reticle; the range readout; SUPER 40 shots, highest 31 over the muzzle, 32/32 on the aim (median 0.3), the sky shots within 0.05 of the reticle's point; muzzle speeds; mobs 0 hits on a player in a tank, 31 on foot; an arrival on the glide slope, touchdown and go-around, a departure, crossings; the caps over 10 minutes; wingmen join at 10 s and hold their slots; the squads (A-10 runs, the AC-130 orbit 479-486 out at 165-177 up, about 100 shots), none crash; online: the guest's A-10 0 blocks off the host's path, 0.1-0.25 s behind; the online check once failed under load with the guest never connecting (passed on a rerun)). r10-weapons 6/6; r20-jet-weapons 11/11 (9/11 once under load: the nuke frame time and the online check's connection, as before); unit-tests 73/73 (72/73 under load: "terrain generation < 3 ms per chunk", the base fails the same under load); r22-planes 14/15 or 12/15: "stealth" is a pre-existing flake (the test's medium UFO is of a random size; over radius 8 its shots start round the hull, and the F-22's spread passes the F-35's: shown with the radii logged, it fails on the base too), "props spin" passed alone, the online check's guest connection times out under load (the base the same); r20-tanks 7/8 or 6/8: "ledges" fails on the base too (the battle tank half over the ledge), "never stuck" fails when the far end of the test's field has been unloaded before it starts (37-46 of its chunks missing: logged on the base as well as here; it passes alone on both); mp-tests 3/23 on this machine for both the base and this branch (the guests time out under load).
 - Left open: the wingmen screenshot does not frame the wingmen; a vehicle from another agent (the new car) could set `enclosed: true` if it should shelter its driver from mobs; the r20 "never stuck" check should wait for its field's chunks; the online suites need a quieter machine.
+## Round 24.D: the Aces missions (aircraft missions)
+
+Seven aircraft missions with their own rules, scores and twists, on a new "Aces" board tab and in the chain (js/mission-air.js, new; registered in js/mission-catalog.js, a separate Round 24.D block). Each one calls in its own aircraft (the board's `jetType`), waits until somebody flies, and fails when every aircraft flown is down. `airScore` counts what you did, with a time bonus on a win.
+- **Target Practice (P-51):**
+  - A course of 8 hoops against the clock (35 s, +12 s a hoop, +3 s a balloon), 10 balloons beside the legs.
+  - Bullseyes score extra. Hoops stay clear of the ground round them.
+  - Twists: drifting balloons; tight hoops with less time; fewer hoops, more and moving balloons.
+- **Guns Only (F-16):**
+  - The right button does nothing; the aim assist is almost gone.
+  - The fighters joust: wide passes and turn-ins give a crossing shot every few seconds.
+  - The new HUD lead pip (js/fighter-hud.js) shows where to aim.
+  - Twists: dodging aces; three at a time; hulls that mend.
+- **Strafing Run (A-10):**
+  - Landing parties come down and march on a village (`marchTo` in js/mobs.js). Four parties through and the village is lost.
+  - Twists: bigger parties; red brutes; two sides at once.
+- **Abduction Interrupt (F-35B):**
+  - Abductors beam up the livestock and the villagers (a scripted beam).
+  - They jam missile locks on the way in (`noLock`, js/vehicle-jet.js), but not over the place or while beaming.
+  - A ship shot mid-beam lets its catch down. One left hovering 20 s takes someone out of sight. Three taken fails it.
+  - Twists: faster beams; three ships; fighter escorts with two taken failing it.
+- **Canyon Chase (Su-57):**
+  - A courier flees down a generator-5 canyon (on older lands, the lowest valleys; it goes on out of a short canyon's end). Guns only.
+  - Flak above the rim, and a rear gunner. It fails if the courier gets out.
+  - Twists: mines; two escorts; faster and tougher.
+- **Mothership (F-14):**
+  - A shielded mothership creeps on a town under a boss bar. Shoot out the 6 rim emitters (they shoot back), then the hull. A jousting swarm defends it.
+  - The shield's own message (`u.shieldMsg`, js/ufos.js).
+  - Twists: hijacked fighters; faster; 8 emitters.
+- **Ace of Aces (F-22):**
+  - Waves of UFOs and hijacked fighters, their ace in the last. Combos and wave bonuses.
+  - Each enemy fighter fires one staggered missile; flares work.
+  - Twists: a fighter every wave; six waves; four waves with no breathers.
+- **Online:** guests see the hoops, balloons, emitters and mines (`airNetObjects` / `airDrawNet`) and get the jets' rules (guns only, the pip) through the mirror. A guest's bullets hit the parts on the host; a guest's missiles don't.
+- **Shared files (small, marked "(Round 24)"):**
+  - js/missions.js: the "air" event hooks.
+  - js/main.js: 2 imports and `vehicles.airRules`.
+  - js/ufos.js: `scriptBeam`, `shieldMsg`.
+  - js/mobs.js: `marchTo`.
+  - js/vehicle-jet.js:
+    - the guns-only branch, the assist cone, `noLock` and the HUD's `lead`;
+    - a fix for a crash in `_updateMissiles` when a jet's own missile blast destroys it mid-loop.
+  - js/fighter-hud.js: the lead pip.
+  - tools/r16-missions-tests.mjs: 9 tabs.
+  - Not touched: js/build.json.
+- **Tests:** tools/r24-air-missions-tests.mjs (ports 13500+; `--only=`, `--node`, `--offline`, `--trace`, `--shots=dir`). It covers:
+  - the catalog (no duplicates; the chain order);
+  - the rules and the lead pip's arithmetic;
+  - the canyon finder;
+  - per mission: start and objectives, a scripted bot win and a loss;
+  - one online check.
+- **Test assists:**
+  - Each bot win may retry once after a loss.
+  - The Ace of Aces bot's jet takes at most 25% of its health per hit (`B.heal` 0.75).
+  - The aircraft is called in straight into the air in tests.
+- **Results:**
+  - r24-air-missions 18/18 with `--shots`, every mission won on its first try in that run. Earlier runs needed the one retry now and then, most often Target Practice's balloons.
+  - r16-missions 16/16 (the tab count is now 9); r23-car 20/20; mp-tests 23/23; unit-tests 73/73; r17-ground `--node` 4/4.
+- **Left open:**
+  - The bots are steady but not perfect: Target Practice can still run out of clock on a bad course.
+  - The mothership's swarm can still take the jet down in the same moment the mothership falls (the win counts).
+  - A guest's missiles don't hit the mission parts.
+  - Fixed along the way: a mission's jet parked on a nearby runway left the note on "on its way" with no marker. Now it marks the jet ("F to get in").

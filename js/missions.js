@@ -16,6 +16,7 @@ import { placeHeli } from "./vehicle-heli.js"; // (Round 14)
 import { colossusMission, colossusCleanup } from "./mission-colossi.js"; // (Round 21: the colossi)
 import { waveRaces } from "./alien-races.js"; // (Round 23: the new alien races in the landing parties)
 import { carMission, carMissionFrame, carCleanup } from "./mission-cars.js"; // (Round 23: the car missions)
+import { airMission, airMissionFrame, airCleanup, airUfoDown, airNetObjects, airDrawNet } from "./mission-air.js"; // (Round 24: the Aces missions)
 
 
 const _v = new THREE.Vector3();
@@ -204,7 +205,7 @@ export class MissionDirector {
       return;
     }
     this._wasOn = true;
-    if (m.event !== "boss" && m.event !== "colossus") this.bossInfo = null; // (Round 21: the colossi's bar too)
+    if (m.event !== "boss" && m.event !== "colossus" && m.event !== "air") this.bossInfo = null; // (Round 21: the colossi's bar too) (Round 24: the Mothership's)
     // (Round 16: the same mission started again on the board is a fresh set-up too.)
     const runKey = `${m.id}/${this.progress.runId ?? 0}`;
     if (m.id !== this.missionId || runKey !== this._runKey) {
@@ -228,6 +229,7 @@ export class MissionDirector {
     if (m.event === "boss") this._fxBoss(dt);
     if (ZONE_EVENTS.has(m.event)) this._fxZones(dt);
     if (m.event === "car") carMissionFrame(this, dt); // (Round 23)
+    if (m.event === "air") airMissionFrame(this, dt); // (Round 24)
     if (this.mission !== m) return;
     this.checkT -= dt;
     if (this.checkT > 0) {
@@ -381,6 +383,10 @@ export class MissionDirector {
       case "car":
         carMission(this);
         break;
+      // (Round 24) The Aces missions (js/mission-air.js).
+      case "air":
+        airMission(this);
+        break;
       default:
         this.target = null;
     }
@@ -389,6 +395,7 @@ export class MissionDirector {
   // Leftovers of the previous mission's set-up go (or stay, if harmless).
   _cleanup() {
     carCleanup(this); // (Round 23: the ramp, the gate, the gunships)
+    airCleanup(this); // (Round 24: the Aces missions' ships, troops and targets)
     colossusCleanup(this); // (Round 21: the colossi still standing go)
     if (this.sky) this.sky.timeScale = 1;
     this._warping = false;
@@ -3612,6 +3619,7 @@ export class MissionDirector {
     const st = this.state;
     const ev = this.mission?.event;
     const r1 = (v) => Math.round(v * 10) / 10;
+    if (ev === "air") return airNetObjects(this); // (Round 24)
     if (ev === "meteors" && st.init) {
       return {
         r: (st.rings || []).map((r) => [r1(r.pos.x), r1(r.pos.y), r1(r.pos.z), r.r, Math.round(r.t * 2) / 2]),
@@ -3631,6 +3639,7 @@ export class MissionDirector {
   // A guest draws the host's mission objects (see netObjects).
   drawNetObjects(objs, dt) {
     if (!objs) return;
+    if (objs.air) airDrawNet(this, objs.air, dt); // (Round 24: the Aces missions)
     const keep = (this._netRings ||= new Map());
     const seen = new Set();
     for (const [x, y, z, rr, t] of objs.r || []) {
@@ -4362,6 +4371,7 @@ export class MissionDirector {
     // (Round 16) The board's air raid and airport defense.
     if (u.raidMission) add("raidDown");
     if (u.apMission) add("attackersDown");
+    if (u.airRole) airUfoDown(this, u, mine); // (Round 24: the Aces missions)
     if (u.spotter && this.mission?.event === "evac") {
       this.state.spotterDown = true;
       this.toast?.("The spotter is down: the rocks fall wide now!", 4);

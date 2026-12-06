@@ -721,7 +721,7 @@ export class UfoManager {
     if (u.shield) {
       if (byPlayer && this.time - (u.shieldMsgT ?? -99) > 5) {
         u.shieldMsgT = this.time;
-        this.onMessage?.("The shield holds! Shoot down the pylons first.");
+        this.onMessage?.(u.shieldMsg || "The shield holds! Shoot down the pylons first."); // (Round 24: a mission's own words)
       }
       if (from && from.isVector3) this.effects.glow.spawn({ x: from.x, y: from.y, z: from.z, life: 0.25, size0: 3 + u.radius * 0.1, size1: 0.5, color0: this._shieldHit || (this._shieldHit = new THREE.Color(0.4, 1.2, 2.6)), alpha: 0.8 });
       return false;
@@ -1030,7 +1030,7 @@ export class UfoManager {
         // The beam always hangs from the ship: it follows it, and goes out
         // the moment the ship stops beaming (shot and dodging, dashing,
         // falling, or off to attack), instead of staying behind in the air.
-        const beaming = !u.falling && !u.dash && (u.state === "beam" || (u.state === "trick" && u.trick === "abduct") || (u.state === "prank" && u.prank?.beam)); // (Round 19: a cowdrop's)
+        const beaming = !u.falling && !u.dash && (u.state === "beam" || (u.state === "trick" && u.trick === "abduct") || (u.state === "prank" && u.prank?.beam) || u.scriptBeam); // (Round 19: a cowdrop's) (Round 24: a mission's own beam, js/mission-air.js)
         if (!beaming && u.beam.on) u.beam.set(false);
         u.beam.top.set(u.pos.x, u.pos.y - u.info.bottom * u.radius, u.pos.z);
         u.beam.update(step, this.effects);

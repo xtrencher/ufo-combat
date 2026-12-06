@@ -68,6 +68,7 @@ import { AirTraffic } from "./air-traffic.js"; // (Round 23)
 import { SquadDirector } from "./enemy-squads.js"; // (Round 23)
 import { Progress, MISSIONS, ACT_NAMES, rollLoot, rollArmorDrop, alienColour } from "./progression.js";
 import { MissionDirector } from "./missions.js";
+import { airRules } from "./mission-air.js"; // (Round 24: the Aces missions' rules for the jets)
 import { MissionBoard } from "./mission-board.js"; // (Round 16: the mission board replaces the classified run)
 import { renderBoard, trackerHtml } from "./mission-ui.js";
 import { installGround } from "./tanks.js"; // (Round 13: tanks, AA vehicles, missile launchers)
@@ -1855,6 +1856,8 @@ for (const d of Array.isArray(savedPlayer?.leaderDrops) ? savedPlayer.leaderDrop
   if (it) missionDirector.leaderDropped(it);
 }
 hooks.onUfoDown = (u, mine) => missionDirector.ufoDown(u, mine);
+// (Round 24) An Aces mission's rules for the jets (guns only, the lead pip): the host's director or a guest's mirror.
+vehicles.airRules = () => airRules(progress.mission, missionDirector.enabled || !!progress.mirror);
 mobs.onWake = () => missionDirector.crewAwake();
 hooks.onNuke = (center, R) => missionDirector.nukeDetonated(center, R);
 vehicles.onTakeoff = () => stats.add("takeoffs");
