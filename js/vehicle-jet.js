@@ -3027,7 +3027,7 @@ export class Jet extends Vehicle {
       // the helmet (the model's pilot) the view was half blacked out by it.
       // (Round 23) Each type's own eye, and its cockpit's interior: js/cockpit.js.
       cockpitEye(this, camera.position);
-      showCockpit(this, dt);
+      showCockpit(this, dt, camera); // (Round 24: and its near plane)
       // The cockpit looks along the nose; free look and a locked target turn the view.
       camera.quaternion.copy(this.q);
       if (this.freeLook || Math.abs(this.lookYaw) + Math.abs(this.lookPitch) > 0.01) camera.quaternion.multiply(_q.setFromEuler(_e.set(this.lookPitch, this.lookYaw, this.lookRoll || 0, "YXZ")));

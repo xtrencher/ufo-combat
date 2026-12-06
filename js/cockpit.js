@@ -15,9 +15,12 @@
 // turns only the camera), lit like the aircraft (its model's light), and
 // shown only while that view is the camera's: tickCockpits() hides the
 // interior of any aircraft whose cockpit camera did not run last frame.
+// (Round 24) The interior is a closed cab drawn with ordinary depth, and
+// the exterior inside its box is cut away while the view is on (see "The
+// cab" below): no depth tricks, no hull round the eye, no flicker.
 //
 //   cockpitEye(v, out)          the eye in the world (the camera's position)
-//   showCockpit(v, dt)          shows and updates v's interior (per frame)
+//   showCockpit(v, dt, camera)  shows and updates v's interior (per frame; the camera's near plane)
 //   tickCockpits()              hides those not shown since the last tick
 import * as THREE from "three";
 import { createEntityMaterial, bindEntityLight } from "./shaders.js";
@@ -42,8 +45,9 @@ const TYPES = {
   sr71: { eye: [0, 0.87, -8.4], style: "sr71", w: 0.36, rail: -0.13, panel: [0.58, -0.17, 0.36], wind: { z: -0.8, h: 0.3, slant: 0.3, posts: [-0.45, 0.45], top: true }, hud: null, frame: 0x16171a, panelColor: 0x1e2024 },
   p51: { eye: [0, 0.86, 0.04], style: "prop", w: 0.38, rail: -0.17, panel: [0.62, -0.2, 0.36], wind: { z: -0.78, h: 0.42, slant: 0.36, posts: [-0.42, 0.42] }, bow: 0.25, hud: "reflector", panelColor: 0x1c1d1e, frame: 0x4a5236, sill: 0x5a6240 },
   ac130: { eye: [-0.44, 0.8, -11.0], style: "heavy", w: 1.3, rail: -0.2, panel: [0.8, -0.24, 0.42], wind: { z: -1.05, h: 0.46, slant: 0.2, posts: [-0.7, -0.15, 0.4, 0.95], top: true }, hud: "jet", panelColor: 0x2c3230, frame: 0x30363a },
-  apache: { style: "heli", w: 0.42, rail: -0.2, panel: [0.55, -0.24, 0.3], wind: null, hud: null, panelColor: 0x2e3330, frame: 0x262a26, eyeUp: 0.17, eyeFwd: -2.0 },
-  blackhawk: { style: "heli", w: 0.95, rail: -0.22, panel: [0.75, -0.26, 0.36], wind: null, hud: null, panelColor: 0x2a2d30, frame: 0x1e2022, eyeX: 0.45, eyeUp: 0.2, eyeFwd: -0.1 },
+  // (Round 24: the helicopters' windscreens; the Black Hawk's cab roofed)
+  apache: { style: "heli", w: 0.42, rail: -0.2, panel: [0.55, -0.24, 0.3], wind: { z: -0.66, h: 0.5, slant: 0.3, posts: [-0.7, 0.7] }, bow: 0.1, hud: null, panelColor: 0x2e3330, frame: 0x262a26, eyeUp: 0.17, eyeFwd: -2.0 },
+  blackhawk: { style: "heli", w: 0.95, rail: -0.22, panel: [0.75, -0.26, 0.36], wind: { z: -0.95, h: 0.48, slant: 0.32, posts: [-0.97, -0.04, 0.97], top: true }, hud: null, panelColor: 0x2a2d30, frame: 0x1e2022, eyeX: 0.45, eyeUp: 0.2, eyeFwd: -0.1 },
 };
 
 function cfgOf(v) {
@@ -112,6 +116,307 @@ function canvasTexture(w, h) {
   return { canvas, ctx: canvas.getContext("2d"), tex };
 }
 
+// ---------- (Round 24) The cab and the exterior cut away round it ----------
+//
+// Round 23 drew the interior's depth over whatever was there (a depth
+// "punch" that always passed, the interior forced after the hull): the hull's
+// own pilot, seat, helmet, canopy frames and inner skin still showed round
+// it, a big cabin (the AC-130, the Black Hawk, the B-2) had the world
+// showing through the hull's culled inner faces, and the punch fought the
+// shell's own depth (two shaders, the entity one computing its position
+// from world coordinates in single precision: a canyon run's thousands of
+// blocks out left millimetres of jitter between them) so the panel and the
+// sills flickered in motion. Now:
+//   - the cab is a closed box round the eye (floor, side walls up to the
+//     sills, the panel and its coaming in front, a bulkhead behind the
+//     seat; covered types a roof and walls between the windows), drawn with
+//     ordinary depth;
+//   - every exterior part inside that box (the model's pilot, seat, helmet,
+//     canopy frame, the fuselage's skin round the tub) is cut away exactly
+//     (its triangles clipped at the box's faces, a copy swapped in while the
+//     view is on; a part wholly inside, a light, the glass: not drawn), so
+//     nothing of the outside intersects the view near the eye, while the
+//     wings, the nose, the engines and the tail stay where they are seen;
+//   - a wall is raised where the hull, cut at that face, stands higher than
+//     the sill, and a cut part is drawn two-sided while the view is on (the
+//     shader lights a back face as facing in): a look past the cab into
+//     what is left of the hull round it (a cabin's nose, its sides) meets
+//     its inner skin, not the world through its culled faces;
+//   - the canopy's glass is drawn from inside (its own shape, back faces, a
+//     faint tint, after the cab and before the HUD's glass).
+
+// The cab's box round the eye (the eye's frame: the aircraft's axes).
+function cabBox(v, cfg) {
+  const { w, rail } = cfg;
+  const [pz, ptop] = cfg.panel;
+  const heavy = cfg.style === "heavy";
+  const heli = cfg.style === "heli";
+  const cx = heavy || heli ? -(eyeLocal(v, cfg, _v).x) * 0.6 : 0;
+  const wd = cfg.wind;
+  const covered = !!wd?.top;
+  const roof = covered ? rail + 0.01 + wd.h + 0.04 : null;
+  // (the coaming reaches forward to the windscreen's base: the exterior's
+  // own windscreen frame inside the box goes, the cab's stands there)
+  const z0 = Math.min(-pz - 0.085, wd ? wd.z - 0.06 : 0);
+  return {
+    cx,
+    x0: cx - w - 0.03,
+    x1: cx + w + 0.03,
+    y0: rail - (cfg.depth ?? (heavy ? 0.8 : 0.72)),
+    y1: covered ? roof + 0.06 : cfg.top ?? 0.9,
+    z0,
+    z1: cfg.back ?? (heavy || heli ? 0.75 : 0.5),
+    roof,
+    deck: ptop + 0.02,
+  };
+}
+
+// Clips a convex polygon (records { p: root-frame point, a: attribute
+// values }) by the plane axis (0 x, 1 y, 2 z) = c: the part on the side
+// s * (p - c) >= 0 and the rest.
+function splitPoly(poly, axis, c, s) {
+  const keep = [];
+  const rest = [];
+  const n = poly.length;
+  for (let i = 0; i < n; i++) {
+    const A = poly[i];
+    const B = poly[(i + 1) % n];
+    const da = s * (A.p[axis] - c);
+    const db = s * (B.p[axis] - c);
+    (da >= 0 ? keep : rest).push(A);
+    if ((da >= 0) !== (db >= 0)) {
+      const t = da / (da - db);
+      const p = A.p.map((x, k) => x + (B.p[k] - x) * t);
+      p[axis] = c;
+      const a = A.a.map((x, k) => x + (B.a[k] - x) * t);
+      const q = { p, a, cut: true };
+      keep.push(q);
+      rest.push(q);
+    }
+  }
+  return [keep, rest];
+}
+
+// The planes the box is the inside of: [axis, value, outward sign, face].
+function boxPlanes(b) {
+  return [
+    [0, b.x0, -1, "left"],
+    [0, b.x1, 1, "right"],
+    [2, b.z0, -1, "front"],
+    [2, b.z1, 1, "back"],
+    [1, b.y0, -1, "floor"],
+    [1, b.y1, 1, "top"],
+  ];
+}
+
+// A copy of geo with every part inside the box b (root frame; m: the
+// mesh's matrix in that frame) cut away; null if nothing is inside it,
+// "all" if everything is. tops: the highest point where the cut crosses
+// each face (raised walls).
+function cutGeometry(geo, m, b, tops) {
+  const pos = geo.getAttribute("position");
+  if (!pos || geo.groups?.length > 1) return null;
+  const names = Object.keys(geo.attributes);
+  const attrs = names.map((n) => geo.getAttribute(n));
+  const idx = geo.index;
+  const tri = idx ? idx.count / 3 : pos.count / 3;
+  const P = new Float32Array(pos.count * 3);
+  const t = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    t.fromBufferAttribute(pos, i).applyMatrix4(m);
+    P[i * 3] = t.x;
+    P[i * 3 + 1] = t.y;
+    P[i * 3 + 2] = t.z;
+  }
+  const lo = [b.x0, b.y0, b.z0];
+  const hi = [b.x1, b.y1, b.z1];
+  const inside = (i, k) => P[i * 3 + k] > lo[k] && P[i * 3 + k] < hi[k];
+  const planes = boxPlanes(b);
+  const out = names.map(() => []);
+  let touched = false;
+  let kept = 0;
+  const vert = (i) => {
+    const a = [];
+    for (const at of attrs) for (let k = 0; k < at.itemSize; k++) a.push(at.getComponent(i, k));
+    return { p: [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]], a };
+  };
+  const emit = (poly) => {
+    for (let k = 1; k + 1 < poly.length; k++) {
+      for (const q of [poly[0], poly[k], poly[k + 1]]) {
+        let o = 0;
+        attrs.forEach((at, j) => {
+          for (let c = 0; c < at.itemSize; c++) out[j].push(q.a[o++]);
+        });
+      }
+      kept++;
+    }
+  };
+  for (let f = 0; f < tri; f++) {
+    const i0 = idx ? idx.getX(f * 3) : f * 3;
+    const i1 = idx ? idx.getX(f * 3 + 1) : f * 3 + 1;
+    const i2 = idx ? idx.getX(f * 3 + 2) : f * 3 + 2;
+    // (wholly outside one of the faces: as it is)
+    let outside = false;
+    for (let k = 0; k < 3 && !outside; k++) {
+      if ((P[i0 * 3 + k] <= lo[k] && P[i1 * 3 + k] <= lo[k] && P[i2 * 3 + k] <= lo[k]) || (P[i0 * 3 + k] >= hi[k] && P[i1 * 3 + k] >= hi[k] && P[i2 * 3 + k] >= hi[k])) outside = true;
+    }
+    if (outside) {
+      // (as it is: its values copied straight)
+      for (const i of [i0, i1, i2]) attrs.forEach((at, j) => {
+        for (let k = 0; k < at.itemSize; k++) out[j].push(at.getComponent(i, k));
+      });
+      kept++;
+      continue;
+    }
+    touched = true;
+    if ([i0, i1, i2].every((i) => inside(i, 0) && inside(i, 1) && inside(i, 2))) continue;
+    // (the part outside each face in turn kept; what is left inside them all goes)
+    let rest = [vert(i0), vert(i1), vert(i2)];
+    for (const [axis, c, s, face] of planes) {
+      const [keep, inner] = splitPoly(rest, axis, c, s);
+      if (keep.length >= 3) emit(keep);
+      // (where the cut crosses a wall's face, within it: the wall stands that high)
+      if (tops && axis !== 1) {
+        const o = axis === 0 ? 2 : 0;
+        for (const q of keep) if (q.cut && q.p[axis] === c && q.p[1] >= lo[1] && q.p[1] <= hi[1] && q.p[o] >= lo[o] && q.p[o] <= hi[o]) tops[face] = Math.max(tops[face] ?? -Infinity, q.p[1]);
+      }
+      rest = inner;
+      if (rest.length < 3) break;
+    }
+  }
+  if (!touched) return null;
+  if (!kept) return "all";
+  const g = new THREE.BufferGeometry();
+  names.forEach((n, j) => {
+    const at = attrs[j];
+    const a = new Float32Array(out[j]);
+    if (n === "normal") {
+      for (let i = 0; i + 2 < a.length; i += 3) {
+        const l = Math.hypot(a[i], a[i + 1], a[i + 2]) || 1;
+        a[i] /= l;
+        a[i + 1] /= l;
+        a[i + 2] /= l;
+      }
+    }
+    g.setAttribute(n, new THREE.BufferAttribute(a, at.itemSize));
+  });
+  g.computeBoundingSphere();
+  g.computeBoundingBox();
+  return g;
+}
+
+const _m = new THREE.Matrix4();
+const _inv = new THREE.Matrix4();
+const _bx = new THREE.Box3();
+
+// The exterior's parts (everything on the aircraft's root but the cab):
+// each one's cut copy, or hidden. b: the box in the root frame.
+function planExterior(v, c, b, tops) {
+  const parts = [];
+  const root = v.root;
+  root.updateMatrixWorld(true);
+  _inv.copy(root.matrixWorld).invert();
+  const skip = c.group;
+  const walk = (o) => {
+    if (o === skip) return;
+    if (o.isMesh || o.isSprite || o.isPoints || o.isLine) parts.push(planPart(o, b, tops));
+    for (const ch of o.children) walk(ch);
+  };
+  for (const ch of root.children) walk(ch);
+  return parts.filter(Boolean);
+}
+
+function relMatrix(o, out) {
+  return out.multiplyMatrices(_inv, o.matrixWorld);
+}
+
+function planPart(o, b, tops) {
+  const m = relMatrix(o, new THREE.Matrix4());
+  const mats = Array.isArray(o.material) ? o.material : [o.material];
+  const glass = mats.some((x) => x?.transparent && x.isMeshStandardMaterial);
+  const part = { o, m, geo0: o.geometry, cut: null, hide: false, mask: o.layers.mask, glass };
+  if (!o.isMesh || glass) {
+    // (a light, a sprite, a line: hidden if it is in the box; the glass: drawn from inside instead)
+    const p = new THREE.Vector3().setFromMatrixPosition(m);
+    if (glass) part.hide = true;
+    else if (p.x > b.x0 && p.x < b.x1 && p.y > b.y0 && p.y < b.y1 && p.z > b.z0 && p.z < b.z1) part.hide = true;
+    return part.hide ? part : null;
+  }
+  const geo = o.geometry;
+  if (!geo.boundingBox) geo.computeBoundingBox();
+  _bx.copy(geo.boundingBox).applyMatrix4(m);
+  if (_bx.max.x <= b.x0 || _bx.min.x >= b.x1 || _bx.max.y <= b.y0 || _bx.min.y >= b.y1 || _bx.max.z <= b.z0 || _bx.min.z >= b.z1) return { ...part, idle: true };
+  // (transparent effects, a lit-up flame: only their tops for the walls don't count)
+  const solid = !mats.some((x) => x?.transparent);
+  const cut = cutGeometry(geo, m, b, solid ? tops : null);
+  if (cut === "all") part.hide = true;
+  else if (cut) part.cut = cut;
+  else return { ...part, idle: true };
+  return part;
+}
+
+// The exterior as the cockpit sees it (on) or as everyone else does.
+function exteriorCut(c, on) {
+  if (c.cutOn === on) return;
+  c.cutOn = on;
+  for (const p of c.exterior) {
+    if (p.idle) continue;
+    if (p.hide) p.o.layers.mask = on ? 0 : p.mask;
+    else if (p.cut) {
+      p.o.geometry = on ? p.cut : p.geo0;
+      twoSided(p, on);
+    }
+  }
+}
+
+// A cut part's material(s) two-sided while the view is on (their own side back after).
+function twoSided(p, on) {
+  const mats = Array.isArray(p.o.material) ? p.o.material : [p.o.material];
+  if (on && !p.sides) p.sides = mats.map((m) => m.side);
+  mats.forEach((m, i) => {
+    const side = on ? THREE.DoubleSide : p.sides?.[i] ?? m.side;
+    if (m.side !== side) {
+      m.side = side;
+      m.needsUpdate = true;
+    }
+  });
+}
+
+// A moving part (a control surface, a swinging wing, the gear) that moved
+// into or out of the box: its cut again.
+function recheckExterior(v, c) {
+  // (the aircraft's matrices as they will be drawn: it moved since the last frame)
+  v.root.updateMatrixWorld(true);
+  _inv.copy(v.root.matrixWorld).invert();
+  for (let i = 0; i < c.exterior.length; i++) {
+    const p = c.exterior[i];
+    if (p.o.parent == null) continue;
+    const m = relMatrix(p.o, _m);
+    if (m.equals(p.m)) continue;
+    let d = 0;
+    for (let k = 12; k < 15; k++) d = Math.max(d, Math.abs(m.elements[k] - p.m.elements[k]));
+    for (let k = 0; k < 11; k++) d = Math.max(d, Math.abs(m.elements[k] - p.m.elements[k]));
+    if (d < 1e-3) continue;
+    // (back as it was, then planned again where it is now)
+    if (p.hide) p.o.layers.mask = p.mask;
+    if (p.cut) {
+      p.o.geometry = p.geo0;
+      twoSided(p, false);
+      p.cut.dispose();
+    }
+    const q = planPart(p.o, c.box, null) || { o: p.o, m: m.clone(), idle: true, mask: p.o.layers.mask };
+    q.m = m.clone();
+    c.exterior[i] = q;
+    if (c.cutOn) {
+      if (q.hide) q.o.layers.mask = 0;
+      else if (q.cut) {
+        q.o.geometry = q.cut;
+        twoSided(q, true);
+      }
+    }
+  }
+}
+
 function build(v) {
   const cfg = cfgOf(v);
   const group = new THREE.Group();
@@ -121,28 +426,70 @@ function build(v) {
   const [pz, ptop, ph] = cfg.panel;
   const heavy = cfg.style === "heavy";
   const heli = cfg.style === "heli";
+  // (Round 24) The cab's box (the eye's frame), and in the root's frame.
+  const B = cabBox(v, cfg);
+  const eye = eyeLocal(v, cfg, new THREE.Vector3());
+  const rbox = { x0: B.x0 + eye.x, x1: B.x1 + eye.x, y0: B.y0 + eye.y, y1: B.y1 + eye.y, z0: B.z0 + eye.z, z1: B.z1 + eye.z };
+  const c = { cfg, group, box: rbox, cab: B, exterior: [], cutOn: false };
+  const tops = {};
+  c.exterior = planExterior(v, c, rbox, tops);
+  // (how high the cut hull stands at each face, in the eye's frame)
+  const top = (face) => (tops[face] == null ? -Infinity : tops[face] - eye.y + 0.015);
+  c.tops = { left: top("left"), right: top("right"), front: top("front"), back: top("back") };
   // (The interior is centred on the eye; a heavy's two-seat deck is wider to the right.)
-  const cx = heavy || heli ? -(eyeLocal(v, cfg, _v).x) * 0.6 : 0;
-  // The sills (the canopy's rails) down each side, and the tub below them.
+  const cx = B.cx;
+  const covered = B.roof != null;
+  const zLen = B.z1 - B.z0;
+  const zMid = (B.z0 + B.z1) / 2;
+  const wallC = cfg.wall ?? 0x4a5058;
+  // The floor, the side walls up to the sills (higher where the hull is),
+  // the bulkhead behind, the coaming forward to the windscreen.
+  geos.push(box(cx, B.y0 - 0.02, zMid, B.x1 - B.x0, 0.04, zLen, cfg.floor ?? 0x30343a));
+  // (raised a little at most: higher up a cut hull reads as a window)
+  const side = { left: Math.min(rail + 0.1, Math.max(rail, c.tops.left)), right: Math.min(rail + 0.1, Math.max(rail, c.tops.right)) };
   for (const s of [-1, 1]) {
     const x = cx + s * w;
-    geos.push(box(x, rail, -0.35, 0.07, 0.06, 1.3, cfg.sill));
-    geos.push(box(x + s * 0.02, rail - 0.25, -0.2, 0.05, 0.44, 1.1, cfg.frame));
+    const sh = side[s < 0 ? "left" : "right"];
+    const wx = s < 0 ? B.x0 + 0.015 : B.x1 - 0.015;
+    geos.push(box(wx, (B.y0 + sh) / 2, zMid, 0.03, sh - B.y0, zLen, wallC));
+    // The sill (the canopy's rail) along the top.
+    geos.push(box(x + s * 0.005, sh, zMid, 0.07, 0.06, zLen, cfg.sill));
     // The side console with its switches.
     geos.push(obox(x - s * 0.13, rail - 0.18, -0.05, 0.2, 0.05, 0.7, cfg.panelColor, 0, 0, s * -0.12));
-    for (let k = 0; k < 5; k++) geos.push(box(x - s * (0.08 + (k % 2) * 0.07), rail - 0.145, -0.32 + k * 0.13, 0.03, 0.03, 0.03, [0xd8d8d0, 0xe0a020, 0x40c060, 0xc83a2a, 0xd8d8d0][k]));
-    // The throttle (left) and a handle on the frame (right).
-    if (s < 0 && !heli) geos.push(box(x + 0.14, rail - 0.08, -0.15, 0.05, 0.08, 0.1, 0x1a1a1c));
+    for (let k = 0; k < 5; k++) geos.push(box(x - s * (0.08 + (k % 2) * 0.07), rail - 0.152, -0.32 + k * 0.13, 0.022, 0.018, 0.022, [0xd8d8d0, 0xe0a020, 0x40c060, 0xc83a2a, 0xd8d8d0][k]));
+    // The throttle (left).
+    if (s < 0 && !heli) geos.push(box(x + 0.14, rail - 0.1, -0.15, 0.04, 0.07, 0.08, 0x1a1a1c), rod([x + 0.14, rail - 0.17, -0.12], [x + 0.14, rail - 0.11, -0.15], 0.012, 0x2a2a2c));
   }
-  // The glare shield over the panel (its front edge rounded down).
+  // The bulkhead behind (the roof's height in a covered cab).
+  const backTop = covered ? B.roof : Math.min(rail + 0.35, Math.max(rail + 0.05, c.tops.back));
+  geos.push(box(cx, (B.y0 + backTop) / 2, B.z1 - 0.015, B.x1 - B.x0, backTop - B.y0, 0.03, wallC));
+  // The coaming from the panel to the windscreen, and the wall under it.
+  const deck = Math.min(B.deck + 0.05, Math.max(B.deck, c.tops.front));
   const gw = w * 2 - 0.04;
+  geos.push(box(cx, (B.y0 + deck) / 2, B.z0 + 0.015, B.x1 - B.x0, deck - B.y0, 0.03, cfg.frame));
+  geos.push(box(cx, deck - 0.01, (B.z0 + (-pz + 0.12)) / 2, B.x1 - B.x0, 0.02, -pz + 0.12 - B.z0, 0x16181a));
+  // The glare shield over the panel (its front edge rounded down).
   geos.push(box(cx, ptop + 0.02, -pz + 0.04, gw, 0.04, 0.16, 0x16181a));
   geos.push(obox(cx, ptop - 0.005, -pz + 0.125, gw, 0.025, 0.04, 0x16181a, -0.6));
   // The panel's body behind its face (tilted back a little).
   const tilt = -0.18;
   geos.push(obox(cx, ptop - ph / 2, -pz - 0.04, gw, ph, 0.05, cfg.panelColor, tilt));
-  // The stick between the knees (seen looking down).
+  // The stick between the knees (seen looking down); a yoke in a heavy.
   if (!heavy) geos.push(rod([cx, rail - 0.55, -0.32], [cx, rail - 0.27, -0.36], 0.018, 0x1a1a1c), box(cx, rail - 0.25, -0.37, 0.05, 0.07, 0.05, 0x222224));
+  else {
+    geos.push(rod([0, ptop - ph - 0.05, -pz + 0.02], [0, rail - 0.12, -pz + 0.2], 0.02, 0x1a1a1c));
+    geos.push(box(0, rail - 0.1, -pz + 0.22, 0.26, 0.03, 0.03, 0x222224), box(-0.13, rail - 0.06, -pz + 0.22, 0.03, 0.1, 0.03, 0x222224), box(0.13, rail - 0.06, -pz + 0.22, 0.03, 0.1, 0.03, 0x222224));
+  }
+  // The seat behind (its back and headrest: what a look over the shoulder
+  // meets first); a heavy's second seat beside.
+  const seat = (x) => {
+    geos.push(box(x, (B.y0 + 0.25 + 0.02) / 2, 0.37, 0.48, 0.02 - (B.y0 + 0.25), 0.1, 0x3a3f46));
+    geos.push(box(x, -0.03, 0.33, 0.26, 0.28, 0.12, 0x4a4f56));
+    geos.push(box(x, B.y0 + 0.3, 0.05, 0.48, 0.08, 0.5, 0x3a3f46));
+    for (const s of [-1, 1]) geos.push(box(x + s * 0.26, B.y0 + 0.55, 0.25, 0.04, 0.55, 0.3, 0x33373d));
+  };
+  if (B.z1 > 0.42) seat(0);
+  if (heavy && Math.abs(cx) > 0.1) seat(2 * cx);
   // The windscreen's frame: its arch, its posts, a top beam (heavy types).
   const wd = cfg.wind;
   if (wd) {
@@ -155,38 +502,52 @@ function build(v) {
       const top = [x0, base + wd.h * Math.pow(Math.sin(a), 0.7), wd.z + wd.slant * Math.sin(a)];
       geos.push(rod([x0, ptop + 0.03, wd.z + 0.02], top, heavy || heli ? 0.02 : 0.014, cfg.frame, 6));
     }
-    if (wd.top) {
-      // The cabin roof's front edge and the overhead panel (heavy types, the helicopters).
-      const ty = base + wd.h + 0.02;
-      geos.push(box(cx, ty + 0.02, wd.z + wd.slant + 0.03, w * 2.1, 0.045, 0.07, cfg.frame));
+    if (covered) {
+      // The roof (with its overhead panel), its front edge, the window posts down the sides.
+      const zr = wd.z + wd.slant;
+      geos.push(box(cx, B.roof + 0.02, zr - 0.01, w * 2.1, 0.045, 0.07, cfg.frame));
+      geos.push(box(cx, B.roof + 0.03, (zr + B.z1) / 2, B.x1 - B.x0, 0.04, B.z1 - zr, wallC));
+      geos.push(box(cx, B.roof - 0.01, (zr + B.z1) / 2 + 0.05, w * 0.9, 0.04, Math.max(0.1, (B.z1 - zr) * 0.6), cfg.panelColor));
+      for (const s of [-1, 1]) for (const z of [zr + 0.02, (zr + B.z1) / 2 + 0.1, B.z1 - 0.04]) geos.push(box(s < 0 ? B.x0 + 0.03 : B.x1 - 0.03, (rail + B.roof) / 2, z, 0.04, B.roof - rail, 0.05, cfg.frame));
     }
   }
   // A canopy bow overhead (framed bubbles).
   if (cfg.bow != null) geos.push(...polyRods(archPoints(w * 0.98, rail + 0.01, cfg.bow, 0.42, 0, 10).map(([x, y, z]) => [x + cx, y, z]), 0.014, cfg.frame));
   const mat = createEntityMaterial("color");
+  mat.uniforms.uFill.value = 0.7; // (Round 24: readable in its own shade, as the hull is)
   const shell = new THREE.Mesh(mergeGeos(geos), mat);
+  shell.name = "cockpit-shell";
   shell.frustumCulled = false;
   bindEntityLight(shell, () => v.model?.light || { sky: 15, block: 0 });
   group.add(shell);
-  // (Its depth first, drawn over whatever is there: a hull's own skin inside
-  // the cockpit (the coaming, a nose seen from too close) cannot hide the
-  // panel; the shell itself then draws in the usual way, nearest in front.)
-  const punch = new THREE.Mesh(shell.geometry, new THREE.MeshBasicMaterial({ colorWrite: false, depthFunc: THREE.AlwaysDepth }));
-  punch.renderOrder = 1;
-  punch.frustumCulled = false;
-  group.add(punch);
-  // The aircraft's own glass (tinted for the outside), clearer from inside.
-  const glass = [];
-  v.model?.root?.traverse((o) => {
-    const m = o.isMesh && !Array.isArray(o.material) ? o.material : null;
-    if (m?.isMeshStandardMaterial && m.transparent && !glass.some((g) => g.m === m)) glass.push({ m, op: m.opacity });
-  });
+  // (Round 24) The canopy's glass seen from inside: its own shape (the
+  // exterior's glass, not drawn in this view), back faces, a faint tint.
+  // A hand's breadth round the eye it is cut away (a bubble low over the
+  // helmet came nearer than the near plane, which sliced it as the view turned).
+  const R = 0.26;
+  const nearEye = { x0: eye.x - R, x1: eye.x + R, y0: eye.y - R, y1: eye.y + R, z0: eye.z - R, z1: eye.z + R };
+  for (const p of c.exterior) {
+    if (!p.glass) continue;
+    const cut = cutGeometry(p.geo0, p.m, nearEye, null);
+    if (cut === "all") continue;
+    const gm = new THREE.Mesh(cut || p.geo0,new THREE.MeshBasicMaterial({ color: cfg.glassTint ?? 0xa8c4d8, transparent: true, opacity: 0.07, side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false }));
+    gm.name = "cockpit-glass";
+    gm.matrixAutoUpdate = false;
+    // (in the group's frame: the group sits at the eye)
+    gm.matrix.copy(p.m).premultiply(new THREE.Matrix4().makeTranslation(-eye.x, -eye.y, -eye.z));
+    gm.frustumCulled = false;
+    gm.renderOrder = 1;
+    gm.userData.shared = !cut; // (the exterior's geometry: not disposed with the cab)
+    group.add(gm);
+  }
 
-  // The panel's face: a canvas (screens or dials), on the tilted panel.
+  // The panel's face: a canvas (screens or dials), on the tilted panel
+  // (Round 24: a few millimetres proud of the panel's body, no fighting).
   const pw = gw - 0.02;
   const P = canvasTexture(512, Math.round((512 * ph) / pw));
   const face = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph), new THREE.MeshBasicMaterial({ map: P.tex, toneMapped: false, fog: false }));
-  face.position.set(cx, ptop - ph / 2, -pz - 0.04 + 0.026);
+  face.name = "cockpit-panel";
+  face.position.set(cx, ptop - ph / 2, -pz - 0.04 + 0.03);
   face.rotation.x = tilt;
   face.frustumCulled = false;
   group.add(face);
@@ -200,51 +561,59 @@ function build(v) {
     const hw = reflector ? 0.07 : 0.11;
     const y0 = ptop + 0.05;
     const y1 = reflector ? y0 + 0.13 : 0.075;
-    const ox = heavy ? 0 : 0; // (right in front of the eye)
+    const ox = 0; // (right in front of the eye)
     const H = canvasTexture(384, Math.round((384 * (y1 - y0)) / (2 * hw)));
     const glassGeo = new THREE.PlaneGeometry(2 * hw, y1 - y0);
     const tint = new THREE.Mesh(glassGeo, new THREE.MeshBasicMaterial({ color: reflector ? 0x8a9aa0 : 0x7fa090, transparent: true, opacity: 0.1, depthWrite: false, fog: false, toneMapped: false }));
     const sym = new THREE.Mesh(glassGeo, new THREE.MeshBasicMaterial({ map: H.tex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false }));
+    // (Round 24: the canopy's glass first, the combiner's tint, its symbols last)
+    tint.renderOrder = 2;
+    sym.renderOrder = 3;
     for (const m of [tint, sym]) {
       m.position.set(ox, (y0 + y1) / 2, -hz);
       m.frustumCulled = false;
-      m.renderOrder = 5;
       group.add(m);
     }
+    sym.name = "cockpit-hud";
     // The combiner's frame (two side bars) or the sight's body.
     const fr = [];
     if (reflector) fr.push(box(ox, y0 - 0.025, -hz - 0.02, 0.1, 0.06, 0.12, 0x2a2a28));
-    else for (const s of [-1, 1]) fr.push(box(ox + s * (hw + 0.006), (y0 + y1) / 2 - 0.01, -hz, 0.012, y1 - y0 + 0.02, 0.012, 0x1a1c1e));
+    else for (const s of [-1, 1]) fr.push(box(ox + s * (hw + 0.005), (y0 + y1) / 2 - 0.01, -hz, 0.008, y1 - y0 + 0.02, 0.01, 0x30343a));
     fr.push(box(ox, y0 - 0.006, -hz + 0.005, 2 * hw + 0.02, 0.014, 0.05, 0x1a1c1e));
     const frame = new THREE.Mesh(mergeGeos(fr), mat);
+    frame.name = "cockpit-hud-frame";
     bindEntityLight(frame, () => v.model?.light || { sky: 15, block: 0 });
     frame.frustumCulled = false;
     group.add(frame);
     hud = { ...H, hz, hw, y0, y1, ox, reflector, t: 0 };
   }
-  // (Drawn after the aircraft's own hull: the interior is always in front.)
-  group.traverse((o) => {
-    if (o.isMesh && !o.renderOrder) o.renderOrder = 2;
-  });
   group.visible = false;
   v.root.add(group);
-  return { cfg, group, glass, panel: { ...P, t: 1 }, hud, shown: false, dispose: () => {
+  return Object.assign(c, { glass: [], panel: { ...P, t: 1, b: null }, hud, shown: false, dispose: () => {
+    exteriorCut(c, false);
+    for (const p of c.exterior) p.cut?.dispose();
     group.traverse((o) => {
       if (o.isMesh) {
-        o.geometry.dispose();
+        if (!o.userData.shared) o.geometry.dispose();
         o.material.map?.dispose();
         o.material.dispose();
       }
     });
     group.parent?.remove(group);
-  } };
+  } });
 }
 
 // ---------- Showing ----------
 
 const LIVE = new Set();
+// (Round 24) The camera's near plane in a cockpit: the cab keeps 0.2 m
+// clear round the eye, so a little further out than the 0.1 elsewhere
+// (more of the depth buffer's precision for the canyon far ahead).
+export const COCKPIT_NEAR = 0.15;
+let nearCam = null;
+let nearWas = 0.1;
 
-export function showCockpit(v, dt = 1 / 60) {
+export function showCockpit(v, dt = 1 / 60, camera = null) {
   let c = v._cockpit;
   if (!c) {
     c = v._cockpit = build(v);
@@ -252,7 +621,18 @@ export function showCockpit(v, dt = 1 / 60) {
   }
   c.shown = true;
   c.group.visible = true;
-  for (const g of c.glass) g.m.opacity = Math.min(g.op, 0.12);
+  recheckExterior(v, c);
+  exteriorCut(c, true);
+  // (Round 24) A rotor's blur over the canopy: fainter seen from under it.
+  const disc = v.model?.rotor?.children?.find?.((o) => o.isMesh && o.material?.transparent);
+  // (once per value the rotor set: a frame the rotor didn't turn, as it was)
+  if (disc && disc.material.opacity !== disc.material.userData.ckFaded) disc.material.opacity = disc.material.userData.ckFaded = disc.material.opacity * 0.35;
+  if (camera && camera.near !== COCKPIT_NEAR) {
+    if (nearCam !== camera) nearWas = camera.near;
+    nearCam = camera;
+    camera.near = COCKPIT_NEAR;
+    camera.updateProjectionMatrix();
+  }
   eyeLocal(v, c.cfg, c.group.position);
   // (The root carries the aircraft's attitude; the group sits in it.)
   c.group.quaternion.identity();
@@ -272,18 +652,24 @@ export function hideCockpit(v) {
   if (v?._cockpit) {
     v._cockpit.group.visible = false;
     v._cockpit.shown = false;
-    clearGlass(v._cockpit);
+    exteriorCut(v._cockpit, false);
   }
 }
 
-// The glass's own tint back (seen from outside).
-function clearGlass(c) {
-  for (const g of c.glass) g.m.opacity = g.op;
+// The camera's own near plane back (no cockpit on).
+function restoreNear() {
+  if (!nearCam) return;
+  if (nearCam.near === COCKPIT_NEAR) {
+    nearCam.near = nearWas;
+    nearCam.updateProjectionMatrix();
+  }
+  nearCam = null;
 }
 
 // Hides every interior whose camera did not run since the last tick (the
 // pilot got out, the view changed, the aircraft is gone).
 export function tickCockpits() {
+  let any = false;
   for (const v of LIVE) {
     const c = v._cockpit;
     if (!c) {
@@ -298,10 +684,11 @@ export function tickCockpits() {
     }
     if (!c.shown) {
       c.group.visible = false;
-      clearGlass(c);
-    }
+      exteriorCut(c, false);
+    } else any = true;
     c.shown = false;
   }
+  if (!any) restoreNear();
 }
 
 // ---------- The panel ----------
@@ -423,7 +810,11 @@ function drawPanel(v, c) {
   const H = canvas.height;
   const night = (v.manager?.night ?? 0) > 0.5;
   const lt = v.model?.light;
-  const b = Math.max(0.35, Math.min(1, ((lt?.sky ?? 15) / 15) * (1 - (v.manager?.night ?? 0) * 0.6) + (lt?.block ?? 0) / 20));
+  // (Round 24: eased toward the light where the aircraft is, not stepped
+  // with each block's light level it flies past: no panel flicker)
+  const bt = Math.max(0.35, Math.min(1, ((lt?.sky ?? 15) / 15) * (1 - (v.manager?.night ?? 0) * 0.6) + (lt?.block ?? 0) / 20));
+  c.panel.b = c.panel.b == null ? bt : c.panel.b + (bt - c.panel.b) * 0.3;
+  const b = Math.round(c.panel.b * 20) / 20;
   const base = new THREE.Color(c.cfg.panelColor).multiplyScalar(b * 1.25);
   ctx.fillStyle = `#${base.getHexString()}`;
   ctx.fillRect(0, 0, W, H);
