@@ -542,7 +542,7 @@ lasers.holes = decals; // (the pistol's bullets leave bullet holes)
 const bloodColor = new THREE.Color(0.45, 0.04, 0.04);
 // (one reused filter for the creature test below, reading the bolt being cast)
 let castBolt = null;
-const boltHitsMob = (m) => !m.isRemotePlayer && m !== castBolt.source && !(castBolt.owner === "alien" && (m.spec.alien || m.spec.sentry));
+const boltHitsMob = (m) => !m.isRemotePlayer && m !== castBolt.source && !(castBolt.owner === "alien" && (m.spec.alien || m.spec.sentry)) && !(m.friendly && fromPlayer(castBolt.owner)); // (Round 24: the player's bolts pass a friendly by: Nori in the UFO's level)
 lasers.addProvider({
   // (Online, a bolt fired on another machine never hits creatures here: its shooter or the host judged that.)
   ignores: (b) => b.mirror,

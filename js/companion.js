@@ -448,6 +448,29 @@ export class Companion {
     return true;
   }
 
+  // (Round 24) A story drives her (the UFO's level: js/ufo-interior-mission.js):
+  // fn(dt, companion) returns what she does each frame, as the moods do
+  // ({ go, speed, look, face, lookAt, pin, hide, rate }); use(pid): H or a
+  // right click on her; hint(): the H hint's text (or null). release() ends it.
+  escort(fn, { use = null, hint = null } = {}) {
+    if (!this.authority || !this.m) return false;
+    this._leaveSeat();
+    this.state = "script";
+    this.script = fn;
+    this.scriptUse = use;
+    this.scriptHint = hint;
+    this.anchor = null;
+    this.carrier = 0;
+    this.bonded = true;
+    this._log("escort");
+    return true;
+  }
+
+  release() {
+    this.script = this.scriptUse = this.scriptHint = null;
+    if (this.state === "script" && this.m && !this.m.dead) this._follow(this.leader || this.myPid);
+  }
+
   _follow(pid) {
     this.state = "follow";
     this.leader = pid;
@@ -673,6 +696,7 @@ export class Companion {
     }
     const m = this.m;
     if (!m || m.dead) return null;
+    if (this.state === "script") return this.scriptUse ? this.scriptUse(pid) : null; // (Round 24)
     const p = this.player(pid);
     if (!p || p.dead) return null;
     if (this.state === "carried") {
@@ -859,6 +883,7 @@ export class Companion {
       case "carried": act = this._stCarried(dt); break;
       case "sit": act = this._stSit(dt); break;
       case "dead": act = this._stDead(dt); break;
+      case "script": act = this.script ? this.script(dt, this) : this._stIdle(dt); break; // (Round 24: a story's own mind, js/ufo-interior-mission.js)
       default: act = this._stIdle(dt);
     }
     this.mobs.preyOut = !!this.m && !this.m.dead; // (js/mobs.js _prey: monsters may go for her)
@@ -1649,6 +1674,7 @@ export class Companion {
     const m = this.m;
     const g = this.game;
     if (!m || m.dead || g.gameState !== "playing") return this._hint(null);
+    if (this.state === "script") return this._hint(this.scriptHint ? this.scriptHint() : null); // (Round 24)
     const me = this.myPid;
     if (this.state === "carried" && this.carrier === me) {
       const v = this._vehicleNear(g.player.position);

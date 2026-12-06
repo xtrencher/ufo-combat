@@ -5126,6 +5126,7 @@ export class MobManager {
       }
       return this._deflect(m);
     }
+    if (byPlayer && m.friendly) return false; // (Round 24: Nori in the UFO's level: the player's shots and blasts pass her by)
     if (m.dead || m.invulnerable > 0 || amount <= 0) return false;
     // A guest's hit on one of the host's creatures: a claim to the host (it
     // judges health and death); here only the red flash.

@@ -16,7 +16,7 @@ import { createEntityMaterial, bindEntityLight } from "./shaders.js";
 import { createMobModel } from "./mob-models.js";
 import { createPlanet, pumpPlanetTextures } from "./space-sky.js";
 import { LAYER_FX } from "./layers.js";
-import { FY, DECK, LAB, CORRIDOR, ARMORY, HALL, BRIDGE, SPOTS, PLATFORMS, LIFTS, JARS, JAR_R, JAR_RADIUS, labDome, hallArch } from "./ufo-interior-level.js";
+import { FY, DECK, LAB, CORRIDOR, ARMORY, HALL, BRIDGE, SPOTS, PLATFORMS, LIFTS, JARS, JAR_R, JAR_RADIUS, labDome, hallArch, ALL_CRATES } from "./ufo-interior-level.js";
 
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
@@ -323,7 +323,7 @@ export class UfoInteriorScene {
       glow.box(x + 0.5, FY + 2.8, 9.18, 1.4, 0.05, 0.05, AMBER_GLOW);
     }
     // the crates' trims
-    for (const [kx, kz] of [[50, -7], [60, 5], [52, 5], [62, -5]]) {
+    for (const [kx, kz] of ALL_CRATES) { // (Round 24: the corridor's and the bridge's too)
       glow.box(kx + 1, FY + 2.03, kz + 1, 2.02, 0.06, 2.02, CYAN_GLOW);
       lit.plane(kx + 1, FY + 1, kz + 2.01, 1.6, 1.6, PURPLE);
     }
