@@ -1742,7 +1742,14 @@ export class Jet extends Vehicle {
     // the right button: a click is one burst, held it fires one each time it
     // is charged; the cannon above is the left button's alone.
     if (p22.has("KeyV")) PF.special(this); // (Round 22: the hover, the wings, the orbit)
-    if (PF.OWN_WEAPONS.has(this.weapon)) PF.weaponInput(this, dt, input); // (Round 22: rockets, bombs, the side guns)
+    const air = this.isEnemyJet ? null : mgr.airRules?.(); // (Round 24: an Aces mission's rules, js/mission-air.js)
+    if (air?.gunsOnly) {
+      // (Round 24) Guns only: the right button does nothing but say so.
+      if (input.pressed.has("mouse2") && !this.freeLook) mgr.onMessage?.(air.gunsMsg || "GUNS ONLY");
+      this._laserWant = false;
+      this._laserPress = false;
+      this._laserLock(dt);
+    } else if (PF.OWN_WEAPONS.has(this.weapon)) PF.weaponInput(this, dt, input); // (Round 22: rockets, bombs, the side guns)
     else if (this.weapon === "laser") {
       const pressed = input.pressed.has("mouse2");
       if (!input.buttons[2] || pressed) this._laserBlock = false;
@@ -1958,7 +1965,8 @@ export class Jet extends Vehicle {
   // be when they arrive (lead), more strongly the closer it is to the nose.
   _assistDir(from, fwd, speed) {
     let best = null;
-    let bestAng = ASSIST_CONE;
+    const cone = this.manager.airRules?.()?.assistCone || ASSIST_CONE; // (Round 24: weaker on Guns Only)
+    let bestAng = cone;
     const tp = new THREE.Vector3();
     for (const t of this._lockables()) {
       this._targetPos(t, tp);
@@ -1976,7 +1984,7 @@ export class Jet extends Vehicle {
     const tv = best.t.ref.vel;
     if (tv) target.addScaledVector(tv, best.dist / speed);
     const aim = target.sub(from).normalize();
-    const k = 1 - bestAng / ASSIST_CONE;
+    const k = 1 - bestAng / cone;
     return fwd.clone().lerp(aim, 0.4 + 0.6 * k).normalize();
   }
 
@@ -2067,8 +2075,9 @@ export class Jet extends Vehicle {
       let current = null; // the target already being tracked, if it is still there
       // (A tracked target is only lost when it is far out of range, or gone.
       // Round 17: not when it comes close, nor when a UFO turns to flee.)
-      if (lock.target && this._targetAlive(lock.target) && this._targetPos(lock.target, tp).distanceTo(this.pos) <= LOCK_LOSE_RANGE * (this.spec.lockRange ?? 1)) current = lock.target;
+      if (lock.target && this._targetAlive(lock.target) && this._targetPos(lock.target, tp).distanceTo(this.pos) <= LOCK_LOSE_RANGE * (this.spec.lockRange ?? 1) && !lock.target.ref?.noLock) current = lock.target; // (Round 24: noLock, a jammer: mission-air.js)
       for (const c of current ? [] : this._lockables()) {
+        if (c.ref?.noLock) continue; // (Round 24)
         this._targetPos(c, tp);
         const dv = tp.clone().sub(this.pos);
         const dist = dv.length();
@@ -2218,6 +2227,7 @@ export class Jet extends Vehicle {
       let best = null;
       let bestAng = AUTO_CONE;
       for (const c of this._lockables()) {
+        if (c.ref?.noLock) continue; // (Round 24)
         const dv = this._targetPos(c, tp).sub(this.pos);
         const dist = dv.length();
         if (dist < 25 || dist > 1600 * (this.spec.lockRange ?? 1)) continue;
@@ -2563,6 +2573,7 @@ export class Jet extends Vehicle {
     const fx = mgr.effects;
     for (let i = this.missiles.length - 1; i >= 0; i--) {
       const m = this.missiles[i];
+      if (!m) continue; // (Round 24: the list emptied mid-loop: its own missile's blast destroyed this jet)
       // (Round 22) Rockets and bombs: their own step.
       if (m.ballistic) {
         if (PF.stepShot(this, m, dt)) {
@@ -3306,6 +3317,8 @@ export class Jet extends Vehicle {
       spiked: this.spiked || null,
       // (Round 21) The laser's aim assist: the target a burst would bend onto now.
       laserAim: w === "laser" && this.laserAim && !this.freeLook ? { pos: this.laserAim.target, lead: this.laserAim.pos, radius: this.laserAim.radius, dist: this.laserAim.dist, name: this.laserAim.name } : null,
+      // (Round 24) The gun's lead pip (an Aces mission's: js/mission-air.js leadPip).
+      lead: this.manager.airRules?.()?.pip?.(this) ?? null,
     };
   }
 
