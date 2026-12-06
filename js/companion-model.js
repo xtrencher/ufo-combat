@@ -685,6 +685,13 @@ const POSES = {
     "thL.x": -1.52, "thL.z": 0.04, "shL.x": 1.45, "thR.x": -1.52, "thR.z": -0.04, "shR.x": 1.45,
     "uaL.x": -0.42, "uaL.z": 0.08, "faL.x": -0.75, "faL.z": -0.25, "uaR.x": -0.42, "uaR.z": -0.08, "faR.x": -0.75, "faR.z": 0.25,
   },
+  // (Round 24) In a car's low seat: leaning back, the legs out under the
+  // dash, the head tipped forward again, the hands in her lap.
+  carSit: {
+    pelvisY: 1.25, "tilt.x": -0.66, "torso.x": 0.04, "head.x": 0.24,
+    "thL.x": -0.9, "thL.z": 0.04, "shL.x": 0.5, "thR.x": -0.9, "thR.z": -0.04, "shR.x": 0.5,
+    "uaL.x": -0.62, "uaL.z": 0.08, "faL.x": -0.75, "faL.z": -0.25, "uaR.x": -0.62, "uaR.z": -0.08, "faR.x": -0.75, "faR.z": 0.25,
+  },
   // Kneeling on the ground (waiting).
   kneel: {
     pelvisY: 5.5, "torso.x": 0.02,

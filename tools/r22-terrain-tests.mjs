@@ -82,6 +82,8 @@ const G3M = { sites: true, vanilla: true, bigAirports: true }; // a Missions wor
 const G3S = { sites: false, vanilla: true }; // a Survival world before Round 22
 const G4M = { ...G3M, terrainV2: true };
 const G4S = { ...G3S, terrainV2: true };
+const G5M = { ...G4M, terrainV3: true, roads: true }; // (Round 24: generator 5, now that 6 is a new world's)
+const G5S = { ...G4S, terrainV3: true };
 
 // ---------- The older generators' fingerprints ----------
 
@@ -96,6 +98,11 @@ const FP_CASES = [
   ["gen4 missions 777", 777, G4M, [[-42, 52]]],
   ["gen4 missions 842645", 842645, G4M, [[10, -20]]],
   ["gen4 survival 9001", 9001, G4S, [[-13, -19]]],
+  // (Round 24: generator 5 too, now that generator 6 is a new world's: a road, a bridge and a tunnel's chunks)
+  ["gen5 missions 12345", 12345, G5M, [[-10, -80], [-9, -73], [-28, 15]]],
+  ["gen5 missions 777", 777, G5M, [[-64, -33], [124, -25]]],
+  ["gen5 missions 842645", 842645, G5M, [[34, -54], [42, -65]]],
+  ["gen5 survival 9001", 9001, G5S, [[-13, -19]]],
 ];
 // (Taken from the Round 21 code, 3dc2d0b: `--fingerprints GAME_ROOT=<a copy of it>`.)
 const FP_WANT = {
@@ -108,6 +115,11 @@ const FP_WANT = {
   "gen4 missions 777": "ac0469a/1606c91f",
   "gen4 missions 842645": "3d15a8f8/35da24a2",
   "gen4 survival 9001": "fcf12567/fde994eb",
+  // (Round 24: generator 5's, taken from the Round 23 code, 8fc42fb)
+  "gen5 missions 12345": "45709630/8cf0d716",
+  "gen5 missions 777": "eebc08ee/acdfc28b",
+  "gen5 missions 842645": "beb9edf6/949b869c",
+  "gen5 survival 9001": "e0e27c8c/8aa724ba",
 };
 function fingerprint(seed, opts, chunks) {
   const T = new TerrainGenerator(seed, opts);

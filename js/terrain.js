@@ -242,6 +242,7 @@ export class TerrainGenerator {
       this._baseInfo = this._baseInfoV3;
     }
     if (opts?.roads && opts?.terrainV3 && this.options.sites) this.options.roads = true;
+    if (this.options.roads && opts?.wideRoads) this.options.wideRoads = true; // (Round 24: generator 6)
     this.noise = new Noise(this.seed);
     this.caveNoise = new Noise((this.seed ^ 0x6a09e667) >>> 0);
     this.biomes = new BiomeSource(this.seed, { vanilla: this.options.vanilla, alpine: !!this.options.terrainV2 });
@@ -252,7 +253,7 @@ export class TerrainGenerator {
     this.structures = this.options.vanilla ? new StructureGrower(this) : null;
     // (Round 23) Generator 5: banded rock, and the roads between the airports and the villages (js/roads.js).
     this.bands = this.options.terrainV3 ? new RockBands(this) : null;
-    this.roads = this.options.roads ? new RoadNetwork(this) : null;
+    this.roads = this.options.roads ? new RoadNetwork(this, { wide: !!this.options.wideRoads }) : null;
     this._roadsOff = 0; // (while > 0: the land without the roads, roads.js and village.js)
   }
 

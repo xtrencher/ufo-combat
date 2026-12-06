@@ -28,6 +28,9 @@ export const CAR_SPEC = {
   Iz: 2350, // yaw inertia
   gears: [2.91, 1.76, 1.22, 0.89, 0.72, 0.62, 0.51, 0.37],
   reverse: 2.92,
+  reverseMax: 9.7, // (Round 24) m/s (35 km/h): backing up is a crawl, not a second top speed
+  spinBeta: 0.72, // (Round 24) rad: past this slide the yaw that would deepen it is damped...
+  maxBeta: 1.05, // ...and the slide never goes past this (about 60 degrees): a drift, never a spin
   final: 5.56,
   eff: 0.86,
   idle: 950,
@@ -107,6 +110,7 @@ export class CarSim {
     this.braking = 0;
     this.handbrake = false;
     this.drift = 0; // (0..1) a drift going on (see step)
+    this.hbSlide = false; // (Round 24) a slide the handbrake began (see the spin-outs in step)
     this.limiterT = 0;
     this.stalled = false; // (a flooded engine: js/vehicle-car.js)
     this.onShift = null; // (up: bool) => void, a shift went through
@@ -202,6 +206,8 @@ export class CarSim {
     }
     this.handbrake = !!ctl.handbrake;
     if (this.stalled) throttle = 0;
+    // (Round 24) Reverse eases off toward its top speed (it went 70 km/h backwards).
+    if (rev) throttle *= clamp((S.reverseMax - Math.max(0, -this.u)) / 2.5, 0, 1);
     // ---- Steering: speed-sensitive lock, slewed, the counter-steer assist.
     const want = clamp(ctl.steer || 0, -1, 1);
     const rate = S.steerRate * (Math.abs(want) < Math.abs(this.steer) || want * this.steer < 0 ? 1.8 : 1);
@@ -311,7 +317,7 @@ export class CarSim {
     // grip the more it is on), over when the throttle comes off or the car
     // straightens: the grip comes back and the assist catches it.
     const ab = Math.abs(this.beta);
-    if (grounded && au > 7 && (this.handbrake || (this.spin > 0.05 && Math.abs(this.steer) > 0.4) || (this.drift > 0.3 && ab > 0.1 && throttle > 0.25))) this.drift = Math.min(1, this.drift + dt * 4);
+    if (grounded && au > 7 && (this.handbrake || (this.spin > 0.05 && Math.abs(this.steer) > 0.4) || (this.drift > 0.3 && ab > 0.1 && throttle > 0.25 && Math.abs(want) > 0.1))) this.drift = Math.min(1, this.drift + dt * 4); // (Round 24: held with the wheel too: let go of it and the grip comes back)
     else this.drift = Math.max(0, this.drift - dt * 2.5);
     if (this.drift > 0 && !this.handbrake) latCapR *= 1 - S.driftLoss * this.drift * throttle * clamp((0.8 - ab) / 0.3, 0, 1);
     const fyFt = latCapF * slipCurve(alphaF);
@@ -342,6 +348,20 @@ export class CarSim {
     // (Brakes and drag stop the car; they never push it backwards.)
     if (dir !== 0 && throttle < 0.05 && Math.sign(this.u) !== Math.sign(u0) && brake + (this.handbrake ? 1 : 0) > 0) this.u = 0;
     if (grounded && Math.abs(this.u) < 0.3 && throttle < 0.05 && Math.abs(slope) < m * 2.5) this.u *= Math.max(0, 1 - dt * 8);
+    // (Round 24) No spin-outs: past spinBeta of slide the yaw that deepens it
+    // fades (the car turns no further into the slide than it is going), and
+    // the slide never passes maxBeta: the side speed beyond it is scrubbed.
+    // A slide begun on the handbrake is the player's own (donuts, Drift
+    // King's circles): it is left be until that drift is over.
+    if (this.handbrake && grounded) this.hbSlide = true;
+    else if (this.drift <= 0) this.hbSlide = false; // (the drift over: the wheel let go, the throttle off)
+    if (grounded && this.u > 4 && !this.hbSlide) {
+      const bt = this.beta;
+      const over = clamp((Math.abs(bt) - S.spinBeta) / 0.3, 0, 1);
+      if (over > 0 && this.r * bt < 0) this.r *= Math.max(0, 1 - dt * 9 * over);
+      const vMax = Math.tan(S.maxBeta) * this.u;
+      if (Math.abs(this.v) > vMax) this.v = Math.sign(this.v) * vMax;
+    }
     // Slow: the tyres simply roll where they point (no slip-angle jitter).
     if (grounded && au < 3.5) {
       const w = 1 - au / 3.5;

@@ -11,6 +11,8 @@
 // Everything eases in and out; nothing here moves the player, only the model.
 // A pose that would fight an aimed weapon or a drawn bow leaves the arms be.
 
+import * as THREE from "three"; // (Round 24: seatedPose's fit)
+
 const ease = (from, to, k) => from + (to - from) * k;
 
 export function motionPose(av, player, dt, dying, aiming) {
@@ -98,6 +100,7 @@ export function motionPose(av, player, dt, dying, aiming) {
 // player's yaw's sense): the legs out in front, the hands forward on the
 // wheel or the bars, a little sway with the ride.
 export function seatedPose(av, seat, t = 0) {
+  if (seat.fit) return fittedSeat(av, seat, t); // (Round 24)
   const P = av.model.parts;
   av.root.position.set(seat.x, seat.y - 0.75, seat.z);
   av.root.rotation.set(0, (seat.yaw || 0) + Math.PI, 0);
@@ -109,4 +112,124 @@ export function seatedPose(av, seat, t = 0) {
   P.legR.rotation.set(-1.42, -0.12, 0);
   P.armL.rotation.set(-0.95 + sway, 0, 0.12);
   P.armR.rotation.set(-0.95 - sway, 0, -0.12);
+}
+
+// (Round 24) A seat under a roof (a car's): seat.fit = { x, y, z: the hips'
+// point in the vehicle's own frame (x right, y up, z back), recline (rad),
+// scale (the most), roof(x, z): the cabin's ceiling in that frame, margin },
+// seat.q: the vehicle's turn (with its pitch and roll). The body leans back
+// into the seat (the head tipped forward again, the hands on the wheel, the
+// legs out under the dash), further back if that keeps a tall hat in, and
+// the whole figure is shrunk a little (only here) until every part's box
+// (every corner: the head with its hat or helmet, the arms...) is under the roof: so no
+// camera sees a head through it, in any skin. Worked out once a model and seat.
+const _fm = new THREE.Matrix4();
+const _fc = new THREE.Vector3();
+const _fq = new THREE.Quaternion();
+const _fy = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
+const _fh = new THREE.Vector3();
+
+export function seatParts(P, recline, sway = 0) {
+  P.body.rotation.set(-recline, 0, sway * 0.5);
+  P.head.rotation.set(recline * 0.6, 0, 0);
+  P.legL.rotation.set(-1.45 + recline * 0.15, 0.1, 0);
+  P.legR.rotation.set(-1.45 + recline * 0.15, -0.1, 0);
+  P.armL.rotation.set(-1.0 + recline * 0.8 + sway, 0, 0.14);
+  P.armR.rotation.set(-1.0 + recline * 0.8 - sway, 0, -0.14);
+}
+
+// Every corner of every part's boxes (a hat's brim, a helmet, an antenna:
+// the model's own vertices) as x, y from the hips, z in the model's frame.
+export function partCorners(model, hipY) {
+  const out = [];
+  const seen = new Set();
+  _fm.copy(model.root.matrixWorld).invert();
+  for (const g of Object.values(model.parts)) {
+    for (const m of g.children) {
+      const a = m.isMesh && m.geometry?.attributes?.position;
+      if (!a) continue;
+      for (let i = 0; i < a.count; i++) {
+        _fc.fromBufferAttribute(a, i).applyMatrix4(m.matrixWorld).applyMatrix4(_fm);
+        const key = `${Math.round(_fc.x * 100)},${Math.round(_fc.y * 100)},${Math.round(_fc.z * 100)}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(_fc.x, _fc.y - hipY, _fc.z);
+      }
+    }
+  }
+  return out;
+}
+
+// { recline, scale, hipY } for a model in a seat (cached on the model).
+export function seatFit(model, fit) {
+  const cache = model.__seatFit || (model.__seatFit = new Map());
+  let r = cache.get(fit);
+  if (r) return r;
+  const root = model.root;
+  const pos = root.position.clone();
+  const quat = root.quaternion.clone();
+  const scl = root.scale.clone();
+  const tilt = model.tilt.rotation.clone();
+  const saved = Object.values(model.parts).map((g) => g.rotation.clone());
+  const parent = root.parent;
+  if (parent) parent.remove(root);
+  root.position.set(0, 0, 0);
+  root.quaternion.identity();
+  root.scale.set(1, 1, 1);
+  model.tilt.rotation.set(0, 0, 0);
+  const hipY = 0.75 * (model.scale || 1);
+  const margin = fit.margin ?? 0.03;
+  const minS = fit.minScale ?? 0.6;
+  for (const recline of [fit.recline, fit.recline + 0.15, fit.recline + 0.3]) {
+    seatParts(model.parts, recline, 0);
+    root.updateMatrixWorld(true);
+    const c = partCorners(model, hipY);
+    let s = fit.scale;
+    for (; s > minS; s -= 0.01) {
+      let ok = true;
+      for (let i = 0; i < c.length && ok; i += 3) {
+        // (the model faces +z, the vehicle's nose is -z: half a turn between them)
+        const x = fit.x - c[i] * s;
+        const z = fit.z - c[i + 2] * s;
+        if (fit.y + c[i + 1] * s > fit.roof(x, z) - margin) ok = false;
+      }
+      if (ok) break;
+    }
+    s = Math.max(minS, s);
+    if (!r || s > r.scale + 0.02) r = { recline, scale: s, hipY };
+    if (s >= fit.scale - 1e-6) break;
+  }
+  root.position.copy(pos);
+  root.quaternion.copy(quat);
+  root.scale.copy(scl);
+  model.tilt.rotation.copy(tilt);
+  Object.values(model.parts).forEach((g, i) => g.rotation.copy(saved[i]));
+  if (parent) parent.add(root);
+  root.updateMatrixWorld(true);
+  cache.set(fit, r);
+  return r;
+}
+
+function fittedSeat(av, seat, t) {
+  const f = seatFit(av.model, seat.fit);
+  const root = av.root;
+  if (seat.q) _fq.copy(seat.q).multiply(_fy);
+  else _fq.setFromAxisAngle(_fh.set(0, 1, 0), (seat.yaw || 0) + Math.PI);
+  root.quaternion.copy(_fq);
+  root.scale.setScalar(f.scale);
+  av.model.tilt.rotation.set(0, 0, 0);
+  // (the hips on the seat's point)
+  _fh.set(0, f.hipY * f.scale, 0).applyQuaternion(_fq);
+  root.position.set(seat.x - _fh.x, seat.y - _fh.y, seat.z - _fh.z);
+  seatParts(av.model.parts, f.recline, Math.sin(t * 1.7) * 0.02);
+  av.__seated = true;
+}
+
+// (Round 24) Out of the seat: the body upright and full size again.
+export function unseat(av) {
+  if (!av.__seated) return;
+  av.__seated = false;
+  const root = av.root;
+  root.scale.setScalar(1);
+  root.rotation.set(0, root.rotation.y, 0);
 }
