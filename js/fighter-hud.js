@@ -107,6 +107,7 @@ export class FighterHud {
       this.canvas.dataset.assist = this._lState = ""; // (Round 21)
       this.canvas.dataset.ccip = this._cState = ""; // (Round 22)
       this.canvas.dataset.ab = this._aState = "";
+      this.canvas.dataset.lead = this._pState = ""; // (Round 24)
     }
   }
 
@@ -273,6 +274,7 @@ export class FighterHud {
       b.size = 0;
     }
     this._laserCue(hud.laserAim, camera); // (Round 21)
+    this._leadPip(hud.lead, camera); // (Round 24)
     this._ccip(hud.ccip, hud.orbit, camera); // (Round 22: the bomb pipper, the AC-130's orbit centre)
     // Threats, on the screen's edge.
     let warn = "";
@@ -332,6 +334,44 @@ export class FighterHud {
     }
     const st = on ? "1" : "";
     if (st !== this._cState) this.canvas.dataset.ccip = this._cState = st;
+  }
+
+  // (Round 24) The gun's lead pip (the Aces missions, js/mission-air.js
+  // leadPip): a ring where to aim so the rounds meet the target, a thin line
+  // from the target to it; green and RNG once in gun range. The canvas's
+  // data-lead is "1" while it shows (tests).
+  _leadPip(aim, camera) {
+    let on = false;
+    if (aim) {
+      const lp = this._proj(aim.lead, camera, (this._lpp ||= {}));
+      if (lp.on) {
+        on = true;
+        const s = this.s;
+        const x = Math.round(lp.x) + 0.5;
+        const y = Math.round(lp.y) + 0.5;
+        const r = 7 * s;
+        const tp = this._proj(aim.pos, camera, (this._ltp ||= {}));
+        const color = aim.inRange ? GREEN : YELLOW;
+        this._stroke((c) => {
+          c.moveTo(x + r, y);
+          c.arc(x, y, r, 0, Math.PI * 2);
+          c.moveTo(x - r - 5 * s, y);
+          c.lineTo(x - r, y);
+          c.moveTo(x + r, y);
+          c.lineTo(x + r + 5 * s, y);
+          if (tp.on && Math.hypot(tp.x - x, tp.y - y) > r + 2) {
+            c.moveTo(tp.x, tp.y);
+            c.lineTo(x + ((tp.x - x) / Math.hypot(tp.x - x, tp.y - y)) * r, y + ((tp.y - y) / Math.hypot(tp.x - x, tp.y - y)) * r);
+          }
+        }, color, 1.4 * s, 0.9);
+        const ctx = this.ctx;
+        ctx.fillStyle = color;
+        ctx.fillRect(Math.round(lp.x) - 1, Math.round(lp.y) - 1, 3, 3);
+        if (aim.inRange) this._text("RNG", x + r + 7 * s, y + 1, color, 9 * s, "left", 700, 0.85);
+      }
+    }
+    const st = on ? "1" : "";
+    if (st !== this._pState) this.canvas.dataset.lead = this._pState = st;
   }
 
   // (Round 21) The laser's aim assist: four small corner ticks (the laser's

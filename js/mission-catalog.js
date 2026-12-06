@@ -414,3 +414,154 @@ export function setTitles(fn) {
 function titleOf(id) {
   return titles?.(id) || id;
 }
+
+// ---------- (Round 24.D) The Aces missions ----------
+// Aircraft missions with their own rules (js/mission-air.js): a course of
+// hoops and balloons, guns only, a strafing run, abductors to stop mid-beam,
+// a courier chased down a canyon, a shielded mothership, waves of aces.
+// Each one calls in its own aircraft (jetType) and keeps a score (airScore).
+// (A separate block: the stats, the missions, then the category, the board
+// entries and their places in the chain, appended to the lists above.)
+
+for (const e of [
+  ["hoopsFlown", "Hoops flown through (Aces)"],
+  ["balloonsPopped", "Balloons popped (Aces)"],
+  ["gunKills", "UFOs shot down guns only (Aces)"],
+  ["strafeKills", "Landing parties strafed (Aces)"],
+  ["abducteesSaved", "Abductions stopped (Aces)"],
+  ["couriersDown", "Couriers caught (Aces)"],
+  ["emittersDown", "Shield emitters shot out (Aces)"],
+  ["mothershipsDown", "Motherships brought down (Aces)"],
+  ["aceWaves", "Ace waves cleared (Aces)"],
+  ["airScore", "Aces score"],
+]) if (!STAT_LABELS.some(([k]) => k === e[0])) STAT_LABELS.push(e);
+
+const ACES_SKY = { max: 0, rate: 0 }; // (a clear sky: the mission brings its own)
+
+registerMission({
+  id: "target_practice",
+  title: "Target Practice",
+  text: "Take the P-51 round the course: through the hoops in order (the gold one is next) before the course clock runs out; every hoop adds time. Pop the balloons beside the course too (each adds a little): the lead pip on your HUD shows where to shoot. Dead centre through a hoop scores a bullseye.",
+  objectives: [
+    { stat: "hoopsFlown", goal: 8, goals: [8, 8, 8, 6], label: "Hoops" },
+    { stat: "balloonsPopped", goal: 10, goals: [10, 10, 10, 14], label: "Balloons" },
+  ],
+  event: "air",
+  act: [1, 2], optional: true,
+  twists: { 1: "A crosswind: the balloons drift.", 2: "Tighter hoops, less time for each.", 3: "Fewer hoops, more balloons, and half of them move." },
+  tier: 1,
+  rules: MID_SKY,
+  sky: ACES_SKY,
+});
+
+registerMission({
+  id: "guns_only",
+  title: "Guns Only",
+  text: "No missiles today: the aim assist is down to almost nothing, and the UFOs are fighters. Put the cannon's rounds on them the old way: the lead pip on your HUD shows where they will be when the rounds get there. Short bursts, keep your speed up.",
+  objectives: [{ stat: "gunKills", goal: 5, goals: [5, 5, 6, 4], label: "UFOs shot down (guns)", scale: "group" }],
+  event: "air",
+  act: [2, 3], optional: true,
+  twists: { 1: "Their best pilots: they dodge.", 2: "Three at a time.", 3: "Their hulls mend if you let up." },
+  tier: 2,
+  rules: MID_SKY,
+  sky: ACES_SKY,
+});
+
+registerMission({
+  id: "strafing_run",
+  title: "Strafing Run",
+  text: "Alien landing parties are coming down near the village (marked) and marching on it. Take the A-10 down low and cut them up with the GAU-8 (rockets and bombs too) before they get there. If four parties get through, the village is lost.",
+  objectives: [{ stat: "strafeKills", goal: 16, goals: [16, 20, 14, 18], label: "Aliens strafed", scale: "group" }],
+  event: "air",
+  act: [2, 3], optional: true,
+  twists: { 1: "Bigger landing parties.", 2: "Red brutes lead them.", 3: "They land on two sides at once." },
+  tier: 3,
+  rules: MID_SKY,
+  sky: ACES_SKY,
+});
+
+registerMission({
+  id: "beam_breaker",
+  title: "Abduction Interrupt",
+  text: "Abductor ships are coming for the livestock and the villagers. Fly the F-35B (V: hover) and shoot them down: they jam missile locks on the way in (guns!), not over the place nor beaming; one caught mid-beam lets its catch down gently. A ship left hovering takes someone out of sight. Three taken and the mission fails.",
+  objectives: [{ stat: "abducteesSaved", goal: 6, goals: [6, 6, 8, 5], label: "Abductions stopped", scale: "group" }],
+  event: "air",
+  act: [3, 4], optional: true,
+  twists: { 1: "Faster beams.", 2: "Three ships at a time.", 3: "Fighters guard them, and two taken fail it." },
+  tier: 3,
+  rules: MID_SKY,
+  sky: ACES_SKY,
+});
+
+registerMission({
+  id: "canyon_chase",
+  title: "Canyon Chase",
+  text: "An alien courier is carrying something we want, and it runs down a canyon (on older lands, the lowest valleys). Chase it in the Su-57 and bring it down before it gets out the far end. It jams your missiles (guns only, the pip helps); above the rim there's flak, and its rear gunner shoots back.",
+  objectives: [{ stat: "couriersDown", goal: 1, label: "The courier down" }],
+  event: "air",
+  act: [3, 4], optional: true,
+  twists: { 1: "It drops mines behind it.", 2: "Two escorts fly with it.", 3: "Faster and tougher." },
+  tier: 3,
+  rules: MID_SKY,
+  sky: ACES_SKY,
+});
+
+registerMission({
+  id: "mothership_down",
+  title: "Mothership",
+  text: "A mothership is creeping in on a town (marked), its shield up. Nothing gets through it: shoot out the glowing emitters round its rim (they shoot back), then the hull is open to everything you've got. A swarm of fighters defends it. If it reaches the town, the mission fails.",
+  objectives: [
+    { stat: "emittersDown", goal: 6, goals: [6, 6, 6, 8], label: "Shield emitters" },
+    { stat: "mothershipsDown", goal: 1, label: "The mothership down" },
+  ],
+  event: "air",
+  act: [3, 4], optional: true,
+  twists: { 1: "Hijacked fighters join the swarm.", 2: "It moves faster.", 3: "Eight emitters." },
+  tier: 4,
+  rules: MID_SKY,
+  sky: ACES_SKY,
+});
+
+registerMission({
+  id: "ace_of_aces",
+  title: "Ace of Aces",
+  text: "Wave after wave: UFOs and hijacked fighters, harder each time, and their ace among the last ones. Clear a wave for a bonus (and a breather to patch up); quick kills one after another build a combo. Everything counts for the score.",
+  objectives: [{ stat: "aceWaves", goal: 5, goals: [5, 5, 6, 4], label: "Waves cleared" }],
+  event: "air",
+  act: [3, 4], optional: true,
+  twists: { 1: "A hijacked fighter in every wave.", 2: "Six waves.", 3: "Four waves, no breathers." },
+  tier: 4,
+  rules: MID_SKY,
+  sky: ACES_SKY,
+});
+
+CATEGORIES.push({ id: "aces", name: "Aces", blurb: "Aircraft missions with a twist (Round 24): hoops, guns only, strafing runs, a canyon chase, a mothership. Scores." });
+CATEGORY_BY_ID.aces = CATEGORIES[CATEGORIES.length - 1];
+
+for (const e of [
+  { id: "target_practice", cat: "aces", tier: 1, vehicle: "jet", jetType: "p51", limit: 420, brief: "Hoops and balloons in a P-51, against the clock." },
+  { id: "guns_only", cat: "aces", tier: 1, vehicle: "jet", jetType: "f16", limit: 540, brief: "No missiles: shoot UFOs down with the cannon." },
+  { id: "strafing_run", cat: "aces", tier: 1, vehicle: "jet", jetType: "a10", limit: 600, brief: "Strafe the landing parties marching on a village." },
+  { id: "beam_breaker", cat: "aces", tier: 2, vehicle: "jet", jetType: "f35", limit: 600, brief: "Shoot the abductors down before they beam anyone up." },
+  { id: "canyon_chase", cat: "aces", tier: 2, vehicle: "jet", jetType: "su57", limit: 600, bonus: 1, brief: "Chase a courier down a canyon, guns only." },
+  { id: "mothership_down", cat: "aces", tier: 3, vehicle: "jet", jetType: "f14", limit: 900, bonus: 3, brief: "Shoot out a mothership's shield emitters, then the hull." },
+  { id: "ace_of_aces", cat: "aces", tier: 3, vehicle: "jet", jetType: "f22", limit: 900, bonus: 3, brief: "Wave after wave of UFOs and fighters: score big." },
+]) {
+  BOARD.push(e);
+  BOARD_BY_ID.set(e.id, e);
+}
+
+// In the chain: each one after a mission of its tier (the categories still take turns).
+for (const [id, after] of [
+  ["target_practice", "dogfight"],
+  ["guns_only", "village"],
+  ["strafing_run", "evac"],
+  ["beam_breaker", "nest"],
+  ["canyon_chase", "convoy"],
+  ["mothership_down", "colossi"],
+  ["ace_of_aces", "swarm"],
+]) {
+  if (AUTO_ORDER.includes(id)) continue;
+  const i = AUTO_ORDER.indexOf(after);
+  AUTO_ORDER.splice(i < 0 ? AUTO_ORDER.length : i + 1, 0, id);
+}

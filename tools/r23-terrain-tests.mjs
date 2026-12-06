@@ -264,16 +264,17 @@ function canyonPoints(T, R = 6000, step = 97) {
 
 await check("the gating: a new world (either type) has generator 5, roads in a Missions world; a saved one keeps its own; the options reach the generator and World", async () => {
   const g = WT.terrainGenOf;
-  assert(WT.GEN_TERRAIN_V3 === 5 && WT.TERRAIN_GEN === WT.GEN_TERRAIN_V3, "generator 5 is a new world's");
-  assert(g("missions", undefined) === 5 && g("survival", undefined) === 5, "a new world of either type");
+  // (Round 24: a new world has generator 6, generator 5 with wider roads: r24-car-tests.mjs)
+  assert(WT.GEN_TERRAIN_V3 === 5 && WT.TERRAIN_GEN >= WT.GEN_TERRAIN_V3, "generator 5 or later is a new world's");
+  assert(g("missions", undefined) === WT.TERRAIN_GEN && g("survival", undefined) === WT.TERRAIN_GEN, "a new world of either type");
   assert(g("missions", 4, { old: true }) === 4 && g("survival", 4, { old: true }) === 4 && g("missions", 3, { old: true }) === 3 && g("survival", undefined, { old: true }) === 3, "a saved world keeps its generator");
-  assert(g("missions", 5, { old: true }) === 5 && g("missions", 99) === 5, "a world saved with 5 keeps it (a newer number: the newest known)");
+  assert(g("missions", 5, { old: true }) === 5 && g("missions", 99) === WT.TERRAIN_GEN, "a world saved with 5 keeps it (a newer number: the newest known)");
   const opts = (type, gen) => {
     WT.setWorldType(type, { gen });
     return JSON.stringify({ ...WT.terrainOptions(), gen: WT.terrainGen() });
   };
-  assert(opts("missions", undefined) === JSON.stringify({ ...G5M, gen: 5 }), opts("missions", undefined));
-  assert(opts("survival", undefined) === JSON.stringify({ ...G5S, gen: 5 }), opts("survival", undefined));
+  assert(opts("missions", 5) === JSON.stringify({ ...G5M, gen: 5 }), opts("missions", 5));
+  assert(opts("survival", 5) === JSON.stringify({ ...G5S, gen: 5 }), opts("survival", 5));
   assert(opts("missions", 4) === JSON.stringify({ ...G4M, gen: 4 }) && opts("survival", 4) === JSON.stringify({ ...G4S, gen: 4 }), "generator 4's options: no new key");
   WT.setWorldType("missions");
   const t5 = new TerrainGenerator(1, G5M);
@@ -288,12 +289,13 @@ await check("the gating: a new world (either type) has generator 5, roads in a M
   assert(/terrainOptions\?\.terrainV3\) this\.terrainOptions\.terrainV3 = true/.test(src) && /terrainOptions\?\.roads\) this\.terrainOptions\.roads = true/.test(src) && /get roads\(\)/.test(src), "World keeps the options and has world.roads");
 });
 
-await check("the older generators (1-4) are byte-identical (r22-terrain-tests.mjs's fingerprints)", async () => {
+await check("the older generators (1-5) are byte-identical (r22-terrain-tests.mjs's fingerprints)", async () => {
   const r = spawnSync(process.execPath, [path.join(__dirname, "r22-terrain-tests.mjs"), "--node", "--only=byte-identical"], { env: { ...process.env, GAME_ROOT: ROOT }, encoding: "utf8", timeout: 600000 });
   const out = (r.stdout || "") + (r.stderr || "");
   assert(/PASS\s+the older generators are byte-identical/.test(out), out.trim().split("\n").slice(-4).join(" | "));
   const src = fs.readFileSync(path.join(__dirname, "r22-terrain-tests.mjs"), "utf8");
   assert(/"gen4 missions 777": "/.test(src) && /"gen4 survival 9001": "/.test(src), "generator 4's fingerprints are among them");
+  assert(/"gen5 missions 12345": "/.test(src) && /"gen5 survival 9001": "/.test(src), "generator 5's fingerprints are among them (Round 24)");
 });
 
 const SURVEYS = {};
@@ -885,7 +887,7 @@ async function browserChecks() {
       const path = near && R.pathBetween(s.id, edges.find((e) => e.a.startsWith("village") || e.b.startsWith("village"))?.b || s.id);
       return { gen: W.terrainGen(), opts: g.world.terrainOptions, roads: !!R, v3: !!g.world.terrain.options.terrainV3, home: { x: s.x, z: s.z }, near, edges: edges.length, bridge, mid: mid && R.nearest(mid.x, mid.z, 4), path: path && path.points.length };
     });
-    assert(r.gen === 5 && r.opts.terrainV3 && r.opts.roads && r.roads && r.v3, `the generator: ${JSON.stringify(r)}`);
+    assert(r.gen >= 5 && r.opts.terrainV3 && r.opts.roads && r.roads && r.v3, `the generator: ${JSON.stringify(r)}`);
     assert(r.near && r.edges > 0, `world.roads: ${JSON.stringify(r)}`);
     // on the road nearest home
     await view(mpage, { x: r.near.x, y: r.near.y + 30, z: r.near.z, pitch: -1.4 });
@@ -961,7 +963,7 @@ async function browserChecks() {
       const W = await import("./js/worldtype.js");
       return { gen: W.terrainGen(), opts: g.world.terrainOptions, roads: g.world.roads };
     });
-    assert(r.gen === 5 && r.opts.terrainV3 && !r.opts.roads && !r.opts.sites && r.roads === null, `the generator: ${JSON.stringify(r)}`);
+    assert(r.gen >= 5 && r.opts.terrainV3 && !r.opts.roads && !r.opts.sites && r.roads === null, `the generator: ${JSON.stringify(r)}`);
     assert(canyon && peak, "a canyon and a summit to look at (the Node checks)");
     await view(page, { x: canyon.x, y: canyon.floor + 25, z: canyon.z, pitch: -1.4 });
     const m = await compare(page, Math.floor(canyon.x), Math.floor(canyon.z));

@@ -1827,6 +1827,18 @@ export class MobManager {
         }
       }
     }
+    // (Round 24) A landing party marching on a village (js/mission-air.js, Strafing Run): on its way unless fighting close by.
+    if (m.marchTo && !(ai.target && distH < 24)) {
+      const mx = m.marchTo.x - m.pos.x;
+      const mz = m.marchTo.z - m.pos.z;
+      const md = Math.hypot(mx, mz);
+      if (md > 1.5) {
+        goalX = mx / md;
+        goalZ = mz / md;
+        speed = m.spec.chaseSpeed || m.spec.speed;
+        usedPath = false;
+      }
+    }
 
     let jump = false;
     if (speed > 0 && usedPath) {
@@ -5126,6 +5138,7 @@ export class MobManager {
       }
       return this._deflect(m);
     }
+    if (byPlayer && m.friendly) return false; // (Round 24: Nori in the UFO's level: the player's shots and blasts pass her by)
     if (m.dead || m.invulnerable > 0 || amount <= 0) return false;
     // A guest's hit on one of the host's creatures: a claim to the host (it
     // judges health and death); here only the red flash.

@@ -3251,3 +3251,152 @@ The owner: mobs attack you inside a tank; in the V gunner sight the shells don't
 - **Tests:** tools/r23-vehicles-tests.mjs (new, port 12600+, peer +50; `--node`, `--solo`, `--verbose`, `SHOTS=dir`). Updated on purpose: tools/unit-tests.mjs ("no heavy crate weapons early" is tier 0 now; a tier-1 crate gives the bazooka in 30-65% and never the air strike or sniper).
 - **Results:** r23-vehicles 15/15 over the runs (Node 4: shell speeds and reach, crate rates, airports, the patrol mix; browser 11: the sight 24 shots MBT/Tiger x AP/HE/SUPER at 40-800 blocks, worst 0.05 off the reticle; the range readout; SUPER 40 shots, highest 31 over the muzzle, 32/32 on the aim (median 0.3), the sky shots within 0.05 of the reticle's point; muzzle speeds; mobs 0 hits on a player in a tank, 31 on foot; an arrival on the glide slope, touchdown and go-around, a departure, crossings; the caps over 10 minutes; wingmen join at 10 s and hold their slots; the squads (A-10 runs, the AC-130 orbit 479-486 out at 165-177 up, about 100 shots), none crash; online: the guest's A-10 0 blocks off the host's path, 0.1-0.25 s behind; the online check once failed under load with the guest never connecting (passed on a rerun)). r10-weapons 6/6; r20-jet-weapons 11/11 (9/11 once under load: the nuke frame time and the online check's connection, as before); unit-tests 73/73 (72/73 under load: "terrain generation < 3 ms per chunk", the base fails the same under load); r22-planes 14/15 or 12/15: "stealth" is a pre-existing flake (the test's medium UFO is of a random size; over radius 8 its shots start round the hull, and the F-22's spread passes the F-35's: shown with the radii logged, it fails on the base too), "props spin" passed alone, the online check's guest connection times out under load (the base the same); r20-tanks 7/8 or 6/8: "ledges" fails on the base too (the battle tank half over the ledge), "never stuck" fails when the far end of the test's field has been unloaded before it starts (37-46 of its chunks missing: logged on the base as well as here; it passes alone on both); mp-tests 3/23 on this machine for both the base and this branch (the guests time out under load).
 - Left open: the wingmen screenshot does not frame the wingmen; a vehicle from another agent (the new car) could set `enclosed: true` if it should shelter its driver from mobs; the r20 "never stuck" check should wait for its field's chunks; the online suites need a quieter machine.
+## Round 24.A: the UFO's level, hard, "PROTECT NORI"
+
+The player: the swallowed-by-a-UFO level has to be hard; the aliens run away and don't shoot; the mission should be to protect Nori.
+- **Nori, always (js/companion.js, Round 24: `escort(fn, {use, hint})`, `release()`, a "script" state):** she wakes on the next table whether she was along or not (a level-only Nori when she wasn't; online each guest gets their own), follows the player, ducks behind the nearest crate on the threat's far side (js/ufo-interior-mission.js `NoriEscort`, cover points per room), glides from ledges, and at the end sits beside the player at the controls and rides the saucer home.
+- **PROTECT NORI (js/ufo-interior-mission.js, new):** her bar on screen (40 hp; the player has 20); the crew aim at her too (`NoriTarget`: a stand-in "player" for the mobs' brain; each crew member has a bias, 0.25-0.6); she down = the mission fails: "NORI IS DOWN!" (2.8 s, the blur, a sting), back to the stage's checkpoint, both whole, the stage's crew afresh. Medkits (H by her: +20, at most 3; 1 to start, 2 in the locker, dropped by the crew); health packs for the player (+8). The player's lethal damage is caught too ("YOU'RE DOWN!"): no death, no inventory lost, the same checkpoint. Dying another way (a pierce, the void) is a normal death as before.
+- **The crew fight for real (js/ufo-interior-crew.js, rewritten):** each race's own weapon through the mobs' brain (js/alien-races.js: the greys' and blues' bolts and bursts, Seers' sniping, Saurians' lobbed grenades, Medusoids' orbs, Skitterers' acid rush, Juggernauts' charge), real damage (x0.7 in the lab up to x1 from the hall), a few firing at once (tokens 2-4 by stage), and tactics: cover (a crate between it and its target), flank, push (toward Nori), rush, hold; a short stunned wake-up (3.5 s, a comic line) and then no more running away. Reinforcements through the doors (they open for 5 s), vents, the gravity lifts and hatches, by time, by the previous wave's losses or by events (the locker, the captain's shields).
+- **Six stages, a checkpoint each (js/ufo-interior-level.js STAGES):** lab 6 hostiles, corridor 8 (new crates for cover), armory 14 (three waves after the locker), hall 10 + the high bridge 13 (Seers on the perches, Juggernauts at the bridge door), the bridge 12 + the captain. Every race appears; the last three stages have them all.
+- **Captain Zorgax, a boss (420 hp, bolts of 4):** volleys of 3 (every 2.4 s, then 2.1 s), lobbed grenades from phase 2; at 65% a shield (his crew come in: 32 s or his adds down), at 35% a second shield and the floor grid (a sector glows 2.2 s, then zaps for 6: off the glow!), enraged at 35-5% (volleys of 5 every 1.6 s, grenades every 4-6 s, the grid faster), at 5% he pleads, the crew abandon ship, he flees to his pod; then the controls (F), as before.
+- **Weapons:** the Lab Zapper (a ship's blaster) on waking; the locker: the ZAP-O-MATIC 3000 (a raygun) and the Splatter-Zapper (9 pellets of 4, 6 shells, R reloads in 1.5 s, 24 to start, 60 at most, +12 a cell); ammo cells (also 6 s of a cool raygun). All loaned: they go back to the ship when you leave, and never into a save.
+- **Shared files (small, commented "(Round 24)"):** js/mobs.js (1 line: the player's shots pass a friendly creature by), js/main.js (1 line: the player's bolts pass a friendly by), js/companion.js (the escort hooks), js/ufo-interior-scene.js (the new crates' trims). Not touched: js/build.json (js/ufo-interior-mission.js is new, for the build's file list).
+- **Tests:** tools/r23-ufo-interior-tests.mjs rewritten for the new level (ports 13200+): the stages' numbers; the crew shoot the player and Nori; Nori down and the player down back at the checkpoint with nothing lost; medkits and pickups; a competent run (a bot, god mode for the player only) through every stage and the captain's phases; the ending; the gravity hall; the frame time; the save; dying inside; online.
+- **Results:** r23-ufo-interior 18/18 (with online). The bot's run (god mode for the player only, standing in the open, no strafing): 229 s of game time, 3 restarts (Nori down twice, the player once: the two forced by the tests before it plus one in the boss fight); the stages at lab 7.5 s, corridor 52, armory 73, hall 105, high bridge 123, bridge 161; Nori shot at 63 times, hit 36 for 126 (6 medkits used); the player would have taken 180 in 66 hits (9 lives' worth); 88 crew spawned, 72 down; the grid 4 cycles. An earlier run: 227 s, 0 restarts of its own, Nori hit 29 times for 88. The first bolt 12-13 s into the level (after the wake-up and the stun). r23-companion 16/16, r23-monsters 20/20, unit-tests 73/73 (72/73 under load: "terrain generation < 3 ms per chunk", 3.06 ms).
+- **Fixed on the way:** the boss's checkpoint was outside the bridge door, which seals at the boss (a restart there locked the player out); a closed door's clamp pulled a teleported player back (a checkpoint across a door); the crew's kills gave the overworld's mission loot (sword, armour, apples): only the captain's do now.
+- **Left open:** the crew's kills give no kill credit or loot (only the captain's); the bot plays in god mode and hovers over the gaps, so the "5-10 minutes with a few restarts" is an estimate for a human (the bot takes ~4 minutes, would have died about 9 times standing in the open); a guest's loaned weapons go back on leaving, but a guest's own stash isn't kept across a reload while inside (the host's is).
+## Round 24.B: the car's roof, its driving, wide roads, parked cars
+
+The owner: heads poke through the Corvette's roof; the driving should feel like a good arcade-sim racer; roads about 2x wider; parked cars beside the roads, never on them.
+- **Heads under the roof (js/avatar-poses.js, js/vehicle-car.js, js/companion*.js, js/camera-views.js, js/net/players.js, js/hacks.js 1 line):**
+  - `riderSeat(seat)` now carries `fit` (the hip point, a recline, the most scale) and the car's turn `q`; the roof is a measured map of the shell's top (`carRoofAt(x, z)`, 21 x 20, off the model).
+  - `seatedPose` with a fit: the body reclined in the seat (head tipped forward, legs under the dash), lower hips, the car's pitch and roll, and scaled down only in the seat until every vertex (hats, helmets, antennae) is under the roof. Worked out once a model and seat; `unseat` restores it.
+  - The cause of the head in the game itself: hacks.js `_updateBody` reset the avatar's scale to the player's size every frame after the pose; it now leaves a seated avatar alone. Online: the remote avatar is posed the same way and its pitch is no longer reset by `standUp`.
+  - Nori: `companionSeat()` (a `carSit` pose, her own vertices less her arms, scale 0.75).
+  - Scales: default/cool/muscle/ninja 0.87, scientist 0.86, military 0.83, pilot 0.81, astronaut 0.80, robot 0.76, cowboy 0.75, alien 0.72. Clearance 1-7 cm in every skin, driver and passenger, level and pitched (base: the head top 0.27 m above the roof).
+- **Driving (js/vehicle-car.js, js/car-physics.js):**
+  - The ground under each wheel is an exact envelope along the car (cells walked by DDA, ramps of 1.25 per block, walls filtered), the body on its mean with a soft max: no steps in it.
+  - The climb memory low-passed and kept only on real slopes (no catapult off slabs); landings and steps fed to the drawn body low-passed; wheel drops limited; the chase camera's pivot on its own spring.
+  - Measured (drawn body's vertical acceleration, m/s2): a block step base ~1800, now 5 at 15 km/h, 43 at 50, 104 at 90, 149 at 130; slabs base p95 897 and up to 0.97 s in the air, now p95 30-87 and no air at 40-90 km/h; rough ground (5 x 5 patches) p95 72, the camera 53, wheels sink 0.15 / float 0.26 (p95).
+  - Reverse tops out at 35 km/h (was 70). A held drift now needs the steering, so letting go of the wheel straightens it (~1.4 s; r23's drift check failed on the base for this).
+  - Spin-outs: past 0.72 rad of slide the yaw deepening it is damped and the slide is capped at 1.05 rad, except a slide begun on the handbrake (donuts, Drift King's circles: left as they were, until that drift ends). Donuts' chase camera: camYawAcc 97 -> 4.8, camAcc 588 -> 90.
+- **Wide roads (js/roads.js, js/worldtype.js, js/terrain.js, js/world.js):** generator 6 (`GEN_WIDE_ROADS`, new missions worlds): asphalt 18-19 wide (was 9), two lanes with a dashed centre line and solid edge lines; bridges 18.5 (9.5), tunnels 18 (10). The network is the same; generator 5 worlds are byte-identical (fingerprints in r22/r23-terrain); the far terrain matches the near.
+- **Parked cars (js/cars.js):** by a road on the verge, 0.45-2.3 past the asphalt, parallel to the road where it stands (on a bend too), level, never on a road block (every wheel point), not at a junction or another road's verge. Villages and airports use the same checks. Over 70 tries: 36 by roads (0 on the asphalt, 0 out of line, the nearest 0.45 past its edge), 3 in the open (no road within 200); villages 32, airports 8, none on a road.
+- **Shared files (small, marked Round 24):** js/hacks.js (1 line), js/camera-views.js, js/net/players.js, js/companion.js, js/companion-model.js, js/terrain.js, js/world.js, js/worldtype.js, tools/r22-terrain-tests.mjs, tools/r23-terrain-tests.mjs. Not touched: js/build.json.
+- **Tests:** tools/r24-car-tests.mjs (ports 13300+; `--node`, `--only=`, `--shots=dir --tag=`, `GAME_ROOT=`).
+- **Results:** r24-car 13/13 (+ the screenshots check); r23-car 20/20; r23-terrain 10/10; r22-terrain 11/11; r23-companion 16/16; r23-cameras 9/9; mp-tests 23/23; unit-tests 73/73.
+- **Screenshots:** before/after of the seated driver (default, cowboy) and Nori from the side, the rear and far, the road from above, a parked car (`--shots=dir --tag=`).
+- **Left open:** the seat's fit is per model, not per frame (a gesture that raises Nori's arms is not refitted: her arms are left out of it); a size hack is ignored while seated; parked cars per road cell are as before (one a 120-block cell); the online seated view was not checked with two browsers in r24 (the same seatedPose as the local one).
+
+## Round 24.C: cockpit glitches, the canyon's respawn without auto-adjust
+
+The owner: the cockpit view glitches, the parts usually not visible show; in canyon mode the plane is auto-adjusted after a respawn.
+- **Cockpit root causes:**
+  - The entity vertex shader placed vertices as `viewMatrix * (modelMatrix * pos)` in single precision. Thousands of blocks out (a canyon run reaches z 15000), that left millimetres of jitter. A hand's breadth from the eye, it showed as a shimmering hull and panel.
+  - Round 23's AlwaysDepth "punch" (a precise MeshBasicMaterial) fought the shell's own, imprecise depth, so they z-fought.
+  - The hull's pilot, helmet, seat, canopy frame and inner skin showed round the eye (a giant helmet in free look). On the big cabins (AC-130, Black Hawk, B-2) the world showed through the hull's culled back faces.
+- **Measured before** (worst share of the interior's pixels changing between two frames in steady flight, far/near): F-22 14.8%, F-14 19.9%, Apache 19.0%/12.6%, Black Hawk 7.2%/20.6%. **After:** 0% for all 12 aircraft and the UFO.
+- **Fixes:**
+  - **js/shaders.js** (5 lines, "(Round 24)"): `mvPosition = modelViewMatrix * localPos`, with the matrix made on the CPU in double precision.
+  - **js/cockpit.js:**
+    - Builds a closed cab round the eye: a floor, walls, sills, consoles, the back bulkhead, the coaming and glare shield, the panel, the stick or yoke, seats, the windscreen arch and posts, and the roof on covered cabs (new windscreens for the Apache and the Black Hawk).
+    - The exterior is clipped exactly to the cab's box: triangles are split plane by plane, keeping every attribute. Each mesh gets a cut copy, swapped in only while the cockpit view is on.
+    - Sprites, lights and glass inside the box are hidden. The cut materials are two-sided while the view is on.
+    - Moving parts are re-planned when they move. Walls are raised to where the cut crosses each face.
+    - The punch is gone. The interior draws with normal depth.
+    - The canopy glass is the exterior's own glass, seen BackSide at opacity 0.07, renderOrder 1. It is cut away within 0.26 m of the eye, so the near plane never slices it. The HUD tint is 2, its symbols 3.
+    - `COCKPIT_NEAR` 0.15 while a cockpit shows, back to 0.1 after.
+    - The panel's brightness is smoothed (no stepping with each block's light). The rotor disc fades to 0.35 inside.
+  - **js/vehicle-jet.js, js/vehicle-heli.js:** one line each, passing the camera to `showCockpit` for its near plane.
+- **Canyon root cause:** Round 17's `_guideJet` autopilot turned vel and q toward the safe line for 3 s after GO. The `_rescue` grace teleported the jet onto the line when it touched rock.
+- **Canyon fixes:**
+  - **js/canyon.js:** the autopilot, grace, rescue, level-aim, the AUTOPILOT banner, the `_crash` wrap and their constants are removed. No setting existed for them. The countdown keeps the aim, so the player lines up before GO.
+  - **js/dim-canyon.js `respawnPoint`:**
+    - Picks the heading down the canyon with the longest clear run, looking ×1, ×1.6 and ×2.4 ahead (the farther looks only within 35 degrees of the canyon's line).
+    - `want` is 2 s at speed (150–520).
+    - Prefers the safe line's centre.
+    - `AHEAD_PROBES` adds wingtip probes low and high.
+  - The respawn stays level, along the canyon, with the shield and the countdown. After GO, nothing but the jet's own flight moves it.
+  - Left as is: the Round 17 wall-scrape (`_graze`). It is visible (sparks, damage), inside the jet's own update, and only on contact.
+- **Tests:**
+  - **tools/r24-cockpit-tests.mjs** (new, ports 13400+, `SHOTS=dir`, `GAME_ROOT=dir`), 8 checks:
+    - sources;
+    - every course's respawn spots (503: centred, along the canyon, clear ahead);
+    - every aircraft's cockpit (nothing of the exterior in the cab, no look into the hull, nothing at the near plane, the panel ahead, the interior shown);
+    - stable frames (far and near the origin);
+    - the exterior and the near plane restored;
+    - a canyon respawn (pose, countdown, shield, 0 corrections from GO);
+    - no console errors.
+  - **tools/r17-canyon-tests.mjs:** the respawn check no longer calls the autopilot. It flies hands-off and asserts no instant crash and at most 3% early hits.
+- **Results:**
+  - r24-cockpit 8/8. Interior pixels changing frame to frame 0.000% (far and near) for every aircraft and the UFO. 0 corrections in 31 frames after GO.
+  - r23-cameras 8/8 (`--solo`): the nearest geometry is 0.27–0.60 m, near 0.15.
+  - r17-canyon 8/8: 13637 spots, 3 with under 100 blocks clear ahead. Of 1516 hands-off respawns, 30 end within 1 s (none under 0.2 s), 1165 after 1–3 s, and 321 are clear for the whole 3 s.
+  - r16-canyon 19/19; r17-jets 11/11; r22-planes 15/15; unit-tests 73/73; canyon-bot-probe ran clean.
+  - r15-canyon 10/11. Its "ring 2 flown past" fails the same way on the base (8fc42fb), so it predates this round.
+- **Left open:**
+  - The r15 rings check (it predates this round).
+  - The Apache's windscreen posts are a little heavy.
+  - The wall-scrape still turns the nose on contact. That is by design (Round 17).
+## Round 24.D: the Aces missions (aircraft missions)
+
+Seven aircraft missions with their own rules, scores and twists, on a new "Aces" board tab and in the chain (js/mission-air.js, new; registered in js/mission-catalog.js, a separate Round 24.D block). Each one calls in its own aircraft (the board's `jetType`), waits until somebody flies, and fails when every aircraft flown is down. `airScore` counts what you did, with a time bonus on a win.
+- **Target Practice (P-51):**
+  - A course of 8 hoops against the clock (35 s, +12 s a hoop, +3 s a balloon), 10 balloons beside the legs.
+  - Bullseyes score extra. Hoops stay clear of the ground round them.
+  - Twists: drifting balloons; tight hoops with less time; fewer hoops, more and moving balloons.
+- **Guns Only (F-16):**
+  - The right button does nothing; the aim assist is almost gone.
+  - The fighters joust: wide passes and turn-ins give a crossing shot every few seconds.
+  - The new HUD lead pip (js/fighter-hud.js) shows where to aim.
+  - Twists: dodging aces; three at a time; hulls that mend.
+- **Strafing Run (A-10):**
+  - Landing parties come down and march on a village (`marchTo` in js/mobs.js). Four parties through and the village is lost.
+  - Twists: bigger parties; red brutes; two sides at once.
+- **Abduction Interrupt (F-35B):**
+  - Abductors beam up the livestock and the villagers (a scripted beam).
+  - They jam missile locks on the way in (`noLock`, js/vehicle-jet.js), but not over the place or while beaming.
+  - A ship shot mid-beam lets its catch down. One left hovering 20 s takes someone out of sight. Three taken fails it.
+  - Twists: faster beams; three ships; fighter escorts with two taken failing it.
+- **Canyon Chase (Su-57):**
+  - A courier flees down a generator-5 canyon (on older lands, the lowest valleys; it goes on out of a short canyon's end). Guns only.
+  - Flak above the rim, and a rear gunner. It fails if the courier gets out.
+  - Twists: mines; two escorts; faster and tougher.
+- **Mothership (F-14):**
+  - A shielded mothership creeps on a town under a boss bar. Shoot out the 6 rim emitters (they shoot back), then the hull. A jousting swarm defends it.
+  - The shield's own message (`u.shieldMsg`, js/ufos.js).
+  - Twists: hijacked fighters; faster; 8 emitters.
+- **Ace of Aces (F-22):**
+  - Waves of UFOs and hijacked fighters, their ace in the last. Combos and wave bonuses.
+  - Each enemy fighter fires one staggered missile; flares work.
+  - Twists: a fighter every wave; six waves; four waves with no breathers.
+- **Online:** guests see the hoops, balloons, emitters and mines (`airNetObjects` / `airDrawNet`) and get the jets' rules (guns only, the pip) through the mirror. A guest's bullets hit the parts on the host; a guest's missiles don't.
+- **Shared files (small, marked "(Round 24)"):**
+  - js/missions.js: the "air" event hooks.
+  - js/main.js: 2 imports and `vehicles.airRules`.
+  - js/ufos.js: `scriptBeam`, `shieldMsg`.
+  - js/mobs.js: `marchTo`.
+  - js/vehicle-jet.js:
+    - the guns-only branch, the assist cone, `noLock` and the HUD's `lead`;
+    - a fix for a crash in `_updateMissiles` when a jet's own missile blast destroys it mid-loop.
+  - js/fighter-hud.js: the lead pip.
+  - tools/r16-missions-tests.mjs: 9 tabs.
+  - Not touched: js/build.json.
+- **Tests:** tools/r24-air-missions-tests.mjs (ports 13500+; `--only=`, `--node`, `--offline`, `--trace`, `--shots=dir`). It covers:
+  - the catalog (no duplicates; the chain order);
+  - the rules and the lead pip's arithmetic;
+  - the canyon finder;
+  - per mission: start and objectives, a scripted bot win and a loss;
+  - one online check.
+- **Test assists:**
+  - Each bot win may retry once after a loss.
+  - The Ace of Aces bot's jet takes at most 25% of its health per hit (`B.heal` 0.75).
+  - The aircraft is called in straight into the air in tests.
+- **Results:**
+  - r24-air-missions 18/18 with `--shots`, every mission won on its first try in that run. Earlier runs needed the one retry now and then, most often Target Practice's balloons.
+  - r16-missions 16/16 (the tab count is now 9); r23-car 20/20; mp-tests 23/23; unit-tests 73/73; r17-ground `--node` 4/4.
+- **Left open:**
+  - The bots are steady but not perfect: Target Practice can still run out of clock on a bad course.
+  - The mothership's swarm can still take the jet down in the same moment the mothership falls (the win counts).
+  - A guest's missiles don't hit the mission parts.
+  - Fixed along the way: a mission's jet parked on a nearby runway left the note on "on its way" with no marker. Now it marks the jet ("F to get in").

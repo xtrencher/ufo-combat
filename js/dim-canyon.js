@@ -124,6 +124,12 @@ const SPACE_HALF = 90; // the width of the course through space (each side of it
 const BIOME_BLEND = 260; // blocks over which one biome gives way to the next
 const ROCK_BLOCKS = [BLACKSTONE, BASALT, ANDESITE, BLOCK.COBBLESTONE, BLACKSTONE, BASALT];
 
+// (Round 24) What respawnPoint's look straight ahead probes, across (blocks
+// right) and up: a jet's width and a little height, and its wingtips a
+// block or two low too (a jet let go settles a little: a thin ledge under a
+// wing was missed by the probes at its height and 3 below).
+const AHEAD_PROBES = [[0, 0], [3.5, 0], [-3.5, 0], [7, 0], [-7, 0], [0, 4], [0, -4], [6.2, -1], [-6.2, -1], [6.2, -2], [-6.2, -2], [6.2, 2], [-6.2, 2], [3.5, -2], [-3.5, -2]];
+
 export class CanyonCourse {
   constructor(seed) {
     this.seed = seed >>> 0;
@@ -769,9 +775,14 @@ export class CanyonCourse {
   // ahead (a jet's width) and the room to each side and above and below.
   // speed: what it comes back at (the look ahead). { x, y, z, yaw (PI
   // flies along +z), ahead (clear blocks straight ahead), room }.
+  // (Round 24) With no autopilot after a respawn any more, the heading is
+  // the one down the canyon with the longest clear run straight ahead: the
+  // safe line's point a little ahead, or further down it (a bend's far
+  // side seen straight on), so the player has the most time to take over.
   respawnPoint(ring, speed = 140) {
     const look = Math.max(50, Math.min(150, speed * 0.55));
-    const want = Math.max(150, Math.min(320, speed * 1.4)); // (straight ahead: as much as this is plenty)
+    // (straight ahead: as much as this is plenty; Round 24: two seconds of it at speed, no autopilot to help)
+    const want = Math.max(150, Math.min(520, speed * 2));
     let best = null;
     // (a second, wider look where the first found little room ahead: an
     // asteroid field, a hairpin)
@@ -784,23 +795,37 @@ export class CanyonCourse {
         const sp = this.safePoint(z);
         const row = this.row(z);
         const half = Math.min(row.W, 60) * row.sec;
-        const tgt = this.safePoint(z + look);
+        const tgts = [look, look * 1.6, look * 2.4].map((L) => [this.safePoint(z + L).x, L]);
+        // (the farther looks only while they stay within 35 degrees of the canyon's own line there)
+        const sl = this.slope(z + 30);
+        const sn = Math.hypot(sl, 1);
         for (const [sx, oy] of spots) {
           const x = sp.x + sx * half;
           const y = sp.y + oy;
           if (y < row.lo - 4 || y > row.hi + 6 || !this._clear(x, y, z, 9) || !this.wideClear(x, y, z - 8, x, y, z + 8, 9)) continue;
-          let dx = tgt.x - x;
-          let dzz = look;
-          const n = Math.hypot(dx, dzz);
-          dx /= n;
-          dzz /= n;
-          const ahead = this._aheadClear(x, y, z, dx, dzz, want);
+          let dx = 0;
+          let dzz = 1;
+          let ahead = -1;
+          for (const [tx, L] of tgts) {
+            const n = Math.hypot(tx - x, L);
+            const ex = (tx - x) / n;
+            const ez = L / n;
+            if (L > look && (ex * sl + ez) / sn < 0.82) continue;
+            const a = this._aheadClear(x, y, z, ex, ez, want);
+            if (a > ahead) {
+              ahead = a;
+              dx = ex;
+              dzz = ez;
+            }
+            if (a >= want) break;
+          }
           const room = this._room(x, y, z);
-          const score = ahead + Math.min(room, 30) * 3 - dz * 0.4 - Math.abs(oy) * 0.5;
+          // (Round 24: centred on the safe line where that is as good)
+          const score = ahead + Math.min(room, 30) * 3 - dz * 0.4 - Math.abs(oy) * 0.5 - Math.abs(sx) * 25;
           if (!best || score > best.score) best = { x, y, z, yaw: Math.atan2(-dx, -dzz), ahead, room, score };
         }
       }
-      if (best && best.ahead >= Math.min(want, 140)) break;
+      if (best && best.ahead >= Math.min(want, Math.max(140, speed * 1.3))) break;
     }
     if (!best) {
       const sp = this.safePoint(ring.z + 16);
@@ -817,7 +842,7 @@ export class CanyonCourse {
     for (let d = 0; d <= max; d += 4) {
       const px = x + dx * d;
       const pz = z + dz * d;
-      for (const [o, oy] of [[0, 0], [3.5, 0], [-3.5, 0], [7, 0], [-7, 0], [0, 4], [0, -4]]) if (this.solidAt(px + rx * o, y + oy, pz + rz * o)) return d;
+      for (const [o, oy] of AHEAD_PROBES) if (this.solidAt(px + rx * o, y + oy, pz + rz * o)) return d;
     }
     return max;
   }

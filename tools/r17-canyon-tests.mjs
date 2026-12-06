@@ -16,7 +16,10 @@
 // and the speed carried into the respawned jet (a sensible speed for that
 // throttle); every checkpoint respawn of every course and difficulty (and
 // the Space scenery, lots of valleys) flown 3 seconds with no input by the
-// real flight model, against the course's own rock: never into it.
+// real flight model, against the course's own rock. (Round 24: with no
+// autopilot and no grace after a respawn, straight on from the spot: clear
+// of the rock for at least REACT seconds, the time to take over; how many
+// stay clear the whole 3 s reported.)
 //
 //   node r17-canyon-tests.mjs [--only=substring] [--node]
 // (GAME_ROOT=dir runs another copy of the game; SHOTS=dir saves screenshots.)
@@ -480,7 +483,9 @@ async function browserChecks() {
     await shot("r17-respawn");
   });
 
-  await browserCheck("every checkpoint respawn survives its first 3 seconds with no input (every course and difficulty, Space, lots of valleys)", async () => {
+  // (Round 24) The least time a respawn flown straight on (no input, no autopilot) stays clear of the rock.
+  const REACT = 1.0;
+  await browserCheck(`every checkpoint respawn flies clear for ${REACT} s with no input and no autopilot (every course and difficulty, Space, lots of valleys)`, async () => {
     await open("canyon=grand&jet=f22&graphics=low");
     await play();
     await until((g) => (g.canyon.state === "flying" ? 1 : null), 200000);
@@ -506,13 +511,16 @@ async function browserChecks() {
     for (const course of ["grand", "slot", "night", "gauntlet"]) configs.push({ course, diff: "normal", biome: "space" }, { course, diff: "hard", open: "lots" });
     const speeds = args.old ? [null] : [null, { throttle: 1, ab: false, speed: 263 }];
     let total = 0;
+    let clear3 = 0;
     let rescued = 0;
     const fails = [];
     const graced = [];
+    const late = [];
     for (const cfg of configs) {
       for (const carry of speeds) {
         const r = await page.evaluate(
-          async ([cfg, carry, old]) => {
+          async ([cfg, carry, old, react]) => {
+            const a = { react };
             const g = window.__ufo;
             const C = await import("./js/dim-canyon.js");
             const base = C.CANYON_COURSES.find((c) => c.id === cfg.course).seed;
@@ -523,7 +531,9 @@ async function browserChecks() {
             const T = g.THREE;
             const fails = [];
             const graced = [];
+            const late = [];
             let rescued = 0;
+            let clear3 = 0;
             let n = 0;
             const dt = 1 / 30;
             const fw = new T.Vector3();
@@ -539,18 +549,16 @@ async function browserChecks() {
                 // (--old: the Round 16 respawn, in the ring along the canyon, no autopilot, for comparison)
                 const pose = old ? { x: ring.x, y: ring.y, z: ring.z, yaw: Math.PI + ring.yaw, ahead: "-" } : course.respawnPoint(ring, k.speed);
                 const j = c._makeJet(pose, k.speed, k.throttle);
-                c._guide = old ? null : { t: 0, on: true, aim: null, steered: false };
                 c.state = "flying";
                 const r0 = c.stats.rescues || 0;
                 let hit = null;
                 let out = null;
                 // (the airframe against the rock every frame, as the jet's own
-                // probes do against the blocks in the game: a touch is a crash,
-                // which the respawn's grace eases back onto the line)
+                // probes do against the blocks in the game: a touch is a crash)
                 let touched = null;
+                let tHit = null;
                 for (let i = 0; i < 90 && !hit; i++) {
                   g.vehicles.update(dt);
-                  if (!old) c._guideJet(dt, j);
                   if (!j.alive) {
                     hit = `destroyed at ${(i * dt).toFixed(1)}s (${j.crashWhy || j.lastHitBy})`;
                     break;
@@ -562,8 +570,8 @@ async function browserChecks() {
                   for (const [a, b, h] of [[7.4, 0, 0], [3, 0, 0], [0, 6.2, 0], [0, -6.2, 0], [-6, 0, 0], [0, 0, -1.4], [-5, 0, 2]]) {
                     if (course.solidAt(p.x + fw.x * a + rt.x * b + up.x * h, p.y + fw.y * a + rt.y * b + up.y * h, p.z + fw.z * a + rt.z * b + up.z * h)) {
                       touched = touched || `rock at ${(i * dt).toFixed(2)}s (${p.x.toFixed(0)}, ${p.y.toFixed(0)}, ${p.z.toFixed(0)})`;
-                      j._crash("crash");
-                      if (!j.alive) hit = `crashed: ${touched}`;
+                      tHit = i * dt;
+                      hit = `crashed: ${touched}`;
                       break;
                     }
                   }
@@ -574,27 +582,36 @@ async function browserChecks() {
                   rescued++;
                   graced.push(`checkpoint ${ring.i} (z ${ring.z}, spot z ${pose.z}): ${touched || "the jet's own probes"}`);
                 }
-                if (hit || out) fails.push(`checkpoint ${ring.i} (z ${ring.z}, spot z ${pose.z} ahead ${pose.ahead}): ${hit || out}`);
+                const what = `checkpoint ${ring.i} (z ${ring.z}, spot z ${pose.z} ahead ${pose.ahead}): ${hit || out}`;
+                const tOut = out ? parseFloat(out.match(/at ([0-9.]+)s/)[1]) : null;
+                const t = Math.min(tHit ?? Infinity, tOut ?? Infinity);
+                if (t < a.react) fails.push(what);
+                else if (hit || out) late.push(what);
+                else clear3++;
               }
             } finally {
               c.course = own;
-              c._guide = null;
             }
-            return { n, fails, rescued, graced };
+            return { n, fails, rescued, graced, late, clear3 };
           },
-          [cfg, carry, !!args.old]
+          [cfg, carry, !!args.old, REACT]
         );
         total += r.n;
         rescued += r.rescued;
+        clear3 += r.clear3;
+        for (const f of r.late) late.push(`${cfg.course} ${cfg.diff} ${cfg.biome || ""}${cfg.open || ""} ${carry ? "full throttle" : "start speed"}: ${f}`);
         for (const f of r.graced) graced.push(`${cfg.course} ${cfg.diff} ${cfg.biome || ""}${cfg.open || ""} ${carry ? "full throttle" : "start speed"}: ${f}`);
         for (const f of r.fails) fails.push(`${cfg.course} ${cfg.diff} ${cfg.biome || ""}${cfg.open || ""} ${carry ? "full throttle" : "start speed"}: ${f}`);
       }
     }
-    console.log(`        ${total} respawns flown 3 s with no input: ${fails.length} lost (crashed or out of the course); ${rescued} touched the rock and were eased back by the grace (${((rescued / total) * 100).toFixed(1)}%)`);
+    console.log(`        ${total} respawns flown straight on with no input (no autopilot): ${fails.length} into the rock or out within ${REACT} s; ${late.length} after ${REACT}-3 s (the player's to steer); ${clear3} clear the whole 3 s`);
     for (const f of fails.slice(0, args.verbose ? 500 : 8)) console.log(`          lost: ${f}`);
-    for (const f of graced.slice(0, args.verbose ? 500 : 4)) console.log(`          grace: ${f}`);
-    assert(rescued <= total * 0.02, `${rescued} of ${total} respawns needed the grace`);
-    assert(fails.length === 0, `${fails.length} respawns didn't fly on: ${fails.slice(0, 3).join(" | ")}`);
+    for (const f of late.slice(0, args.verbose ? 500 : 3)) console.log(`          later: ${f}`);
+    assert(rescued === 0, `${rescued} respawns were eased back by a grace (there is none now)`);
+    // (a tight bend at full throttle can leave a little under a second: the countdown shows it coming, and the aim can be lined up during it)
+    const instant = fails.filter((f) => /at 0\.[01]\d?s/.test(f));
+    assert(instant.length === 0, `${instant.length} respawns into the rock at once: ${instant.slice(0, 3).join(" | ")}`);
+    assert(fails.length <= total * 0.03, `${fails.length} of ${total} respawns gave under ${REACT} s: ${fails.slice(0, 3).join(" | ")}`);
   });
 
   await browserCheck("no console errors", async () => {

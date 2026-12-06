@@ -68,6 +68,7 @@ import { AirTraffic } from "./air-traffic.js"; // (Round 23)
 import { SquadDirector } from "./enemy-squads.js"; // (Round 23)
 import { Progress, MISSIONS, ACT_NAMES, rollLoot, rollArmorDrop, alienColour } from "./progression.js";
 import { MissionDirector } from "./missions.js";
+import { airRules } from "./mission-air.js"; // (Round 24: the Aces missions' rules for the jets)
 import { MissionBoard } from "./mission-board.js"; // (Round 16: the mission board replaces the classified run)
 import { renderBoard, trackerHtml } from "./mission-ui.js";
 import { installGround } from "./tanks.js"; // (Round 13: tanks, AA vehicles, missile launchers)
@@ -542,7 +543,7 @@ lasers.holes = decals; // (the pistol's bullets leave bullet holes)
 const bloodColor = new THREE.Color(0.45, 0.04, 0.04);
 // (one reused filter for the creature test below, reading the bolt being cast)
 let castBolt = null;
-const boltHitsMob = (m) => !m.isRemotePlayer && m !== castBolt.source && !(castBolt.owner === "alien" && (m.spec.alien || m.spec.sentry));
+const boltHitsMob = (m) => !m.isRemotePlayer && m !== castBolt.source && !(castBolt.owner === "alien" && (m.spec.alien || m.spec.sentry)) && !(m.friendly && fromPlayer(castBolt.owner)); // (Round 24: the player's bolts pass a friendly by: Nori in the UFO's level)
 lasers.addProvider({
   // (Online, a bolt fired on another machine never hits creatures here: its shooter or the host judged that.)
   ignores: (b) => b.mirror,
@@ -1855,6 +1856,8 @@ for (const d of Array.isArray(savedPlayer?.leaderDrops) ? savedPlayer.leaderDrop
   if (it) missionDirector.leaderDropped(it);
 }
 hooks.onUfoDown = (u, mine) => missionDirector.ufoDown(u, mine);
+// (Round 24) An Aces mission's rules for the jets (guns only, the lead pip): the host's director or a guest's mirror.
+vehicles.airRules = () => airRules(progress.mission, missionDirector.enabled || !!progress.mirror);
 mobs.onWake = () => missionDirector.crewAwake();
 hooks.onNuke = (center, R) => missionDirector.nukeDetonated(center, R);
 vehicles.onTakeoff = () => stats.add("takeoffs");

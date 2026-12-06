@@ -109,6 +109,7 @@ export class World {
     if (terrainOptions?.terrainV2) this.terrainOptions.terrainV2 = true; // (Round 22: worldtype.js GEN_TERRAIN_V2)
     if (terrainOptions?.terrainV3) this.terrainOptions.terrainV3 = true; // (Round 23: worldtype.js GEN_TERRAIN_V3)
     if (terrainOptions?.roads) this.terrainOptions.roads = true; // (Round 23: roads.js; world.roads)
+    if (terrainOptions?.wideRoads) this.terrainOptions.wideRoads = true; // (Round 24: worldtype.js GEN_WIDE_ROADS)
     this.terrain = createGenerator(OVERWORLD, this.seed, this.terrainOptions);
     // (Round 12) The dimension the world is in (js/dim-registry.js), the
     // block under y 0 there (the End's void: air), the other dimensions'
