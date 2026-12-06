@@ -83,12 +83,10 @@ const CRASH_LOOK = 2.4; // seconds looking at the wreck before the results
 const DOWN_LOOK = 1.5; // (Round 16) ... before the respawn's panel
 const RESPAWN_AUTO = 2.5; // (Round 16) seconds on that panel before the jet comes back by itself
 const RESPAWN_SHIELD = 3; // (Round 16) seconds after a respawn no shot hurts the jet
-const RESPAWN_GUIDE = 3; // (Round 17) seconds after a respawn's GO the autopilot flies the course (until the player steers)
-const RESPAWN_GRACE = 1; // (Round 17) ... and at least this long the rock doesn't bring it down (eased back onto the line)
-const GUIDE_RATE = 2.6; // (Round 17) rad/s: the most the autopilot bends the path (more at speed)
+// (Round 24) No autopilot after a respawn, and no grace easing the jet back
+// onto the line: the player flies from GO (Round 17's RESPAWN_GUIDE,
+// RESPAWN_GRACE, GUIDE_RATE, GUIDE_SPOTS, _guideJet, _rescue are gone).
 const MIN_THROTTLE = 0.3; // (Round 17) a respawn's throttle at least this (a jet at 10% falls out of the sky)
-// (Round 17) Where the autopilot looks for a way through, round the safe line's point (across: x its half-width; up)
-const GUIDE_SPOTS = [[0, 0], [0.25, 0], [-0.25, 0], [0, 10], [0, -10], [0.45, 0], [-0.45, 0], [0, 20], [0, -18], [0.25, 12], [-0.25, 12], [0.25, -10], [-0.25, -10], [0, 30]];
 const AB_THRUST = 1.3; // (vehicle-jet.js: the afterburner's thrust: 100% throttle alone settles at 1/sqrt(1.3) of the top speed)
 const RADAR_AHEAD = 620; // (Round 17) the course map: blocks ahead of the jet shown
 const RADAR_BEHIND = 140; // ... and behind it
@@ -246,13 +244,6 @@ const _w = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _dir = new THREE.Vector3();
 const _c = new THREE.Color();
-// (Round 17) Scratch (the respawn's autopilot among them).
-const _gp = new THREE.Vector3();
-const _gd = new THREE.Vector3();
-const _gv = new THREE.Vector3();
-const _gf = new THREE.Vector3(); // (Round 17: the respawn's autopilot)
-const _q2 = new THREE.Quaternion();
-const _e = new THREE.Euler();
 
 function smooth(a, b, x) {
   const t = x <= a ? 0 : x >= b ? 1 : (x - a) / (b - a);
@@ -700,11 +691,6 @@ export class CanyonRun {
     v.keep = true;
     v.canyon = true;
     v.throttle = throttle;
-    this._guide = null;
-    // (Round 17) Just back at a checkpoint, the autopilot on: the rock eases
-    // it back onto the course's line rather than bring it down (_rescue).
-    const crash = v._crash.bind(v);
-    v._crash = (cause) => (cause === "crash" && this._graceOn(v) ? this._rescue(v) : crash(cause));
     // (Round 17) A respawn with the afterburner lit before the crash keeps it
     // lit (as if Shift were held: the jet's own controls read the keys) until
     // the player presses and lets go of Shift, or pulls the throttle back (S).
@@ -838,7 +824,9 @@ export class CanyonRun {
     // (Round 17) The throttle, the afterburner and the speed from before the
     // crash (_carry: a speed that flies at that throttle), at the spot with
     // the most room just past the ring (dim-canyon.js respawnPoint: some
-    // rings left no room to turn), and the autopilot for the first seconds.
+    // rings left no room to turn): level, along the canyon, a countdown, a
+    // shield from shots; then the player flies it (Round 24: no autopilot,
+    // nothing moving it after GO).
     const carry = this._respawnCarry();
     const pose = this.course.respawnPoint(ring, carry.speed);
     this.respawnPose = pose;
@@ -846,7 +834,6 @@ export class CanyonRun {
     if (!v) return;
     v.afterburner = carry.ab; // (lit as it was: _abHold keeps it lit)
     this._abHold = carry.ab;
-    this._guide = { t: 0, on: true, aim: null, steered: false, ab: carry.ab };
     this.respawns++;
     this.stats.respawns++;
     this.state = "countdown";
@@ -884,153 +871,6 @@ export class CanyonRun {
     const hi = ab ? Infinity : Math.max(lo, hold * 1.1);
     const speed = Math.max(lo, Math.min(hi, Number.isFinite(c.speed) ? c.speed : hold));
     return { throttle, ab, speed };
-  }
-
-  // (Round 17) The autopilot is on (the first seconds after a respawn's GO,
-  // until the player steers), or the moment's grace after GO: the rock eases
-  // the jet back onto the line rather than bring it down.
-  _graceOn(v) {
-    const gd = this._guide;
-    return !!gd && v === this.jet && this.state === "flying" && (gd.on || gd.t < RESPAWN_GRACE);
-  }
-
-  // (Round 17) Out of the rock, back on the course's safe line just ahead,
-  // turned along the course at the speed it had (no damage): a ghost
-  // through the rock for a moment rather than a crash, just after a respawn.
-  _rescue(v) {
-    const c = this.course;
-    const p = v.pos;
-    const sp = c.safePoint(p.z + 16);
-    p.set(sp.x, sp.y, Math.round(p.z / 8) * 8 + 16);
-    const speed = Math.max(60, v.vel.length());
-    const look = Math.max(50, Math.min(150, speed * 0.55));
-    const t = c.safePoint(p.z + look);
-    const d = _gd.set(t.x - p.x, (t.y - p.y) * 0.5, look).normalize();
-    const vd = _gv.copy(v.vel).normalize();
-    if (vd.lengthSq() > 0.5 && vd.angleTo(d) > 1e-3) v.q.premultiply(_q.setFromUnitVectors(vd, d));
-    v.vel.copy(d).multiplyScalar(speed);
-    v.angVel?.set(0, 0, 0);
-    this._levelAim(v, d);
-    v.root.position.copy(p);
-    v.root.quaternion.copy(v.q);
-    this.stats.rescues = (this.stats.rescues || 0) + 1;
-    return false;
-  }
-
-  // (Round 17) The jet's aim (the crosshair it flies to) along d, wings level.
-  _levelAim(v, d) {
-    if (!v.aimQ) return;
-    const yaw = Math.atan2(-d.x, -d.z);
-    const pitch = Math.asin(Math.max(-0.8, Math.min(0.8, d.y)));
-    v.aimQ.setFromEuler(_e.set(pitch, yaw, 0, "YXZ"));
-    if (this._guide) this._guide.aim = _gf.set(0, 0, -1).applyQuaternion(v.aimQ).clone();
-  }
-
-  // (Round 17) The respawn's autopilot (RESPAWN_GUIDE seconds after GO, until
-  // the player steers: the crosshair moved): the course's safe line ahead
-  // followed (its slope from here to a point ahead, and the error from it,
-  // like the bandits', js/canyon-bots.js), the path bent toward it on top
-  // of the flight model and the aim along it, wings level.
-  _guideJet(dt, v) {
-    const gd = this._guide;
-    if (!gd) return;
-    gd.t += dt;
-    if (gd.on && gd.aim && v.aimQ) {
-      // (the player's hand: the crosshair moved off where the autopilot put it)
-      const f = _gf.set(0, 0, -1).applyQuaternion(v.aimQ);
-      if (f.angleTo(gd.aim) > 0.015) {
-        gd.on = false;
-        gd.steered = true;
-      }
-    }
-    if (gd.on && gd.t >= RESPAWN_GUIDE) gd.on = false;
-    if (!gd.on) {
-      if (gd.t > RESPAWN_GRACE) this._guide = null;
-      return;
-    }
-    const c = this.course;
-    const p = v.pos;
-    const speed = Math.max(40, v.vel.length());
-    const look = Math.max(50, Math.min(160, speed * 0.6));
-    let tx = 0;
-    let ty = 0;
-    let tz = 0;
-    let found = false;
-    // (the furthest point of the safe line ahead it can fly straight to with
-    // a wingspan's room: round a pillar, under an arch, among the asteroids)
-    // (Round 17: the safe line's own point first, then beside it)
-    // (the point it was flying to, kept while still well ahead and clear:
-    // no going back and forth between over and under an arch)
-    const keep = gd.tgt;
-    if (keep && keep.z - p.z > look * 0.4 && c.wideClear(p.x, p.y, p.z, keep.x, keep.y, keep.z, keep.r)) {
-      tx = keep.x;
-      ty = keep.y;
-      tz = keep.z;
-      found = true;
-    }
-    // (a wide berth first, then a narrower one; round the safe line's point,
-    // then straight on along the course from where the jet is: a fin's
-    // other lane)
-    const here = c.row(Math.round(p.z));
-    let rr = keep?.r ?? 11;
-    for (const r of found ? [] : [11, 8]) {
-      for (const k of [1, 0.8, 0.62, 0.46, 0.32, 0.2]) {
-        const z = p.z + look * k;
-        const sp = c.safePoint(z);
-        const row = c.row(Math.round(z));
-        const half = Math.min(row.W, 60) * row.sec;
-        const own = p.x + row.xc - here.xc;
-        for (let i = 0; i < GUIDE_SPOTS.length + 3 && !found; i++) {
-          let x;
-          let y;
-          if (i < GUIDE_SPOTS.length) {
-            x = sp.x + GUIDE_SPOTS[i][0] * half;
-            y = sp.y + GUIDE_SPOTS[i][1];
-          } else {
-            x = own + [0, 0.15, -0.15][i - GUIDE_SPOTS.length] * half;
-            y = p.y;
-          }
-          y = Math.max(row.floor + 8, Math.min(row.hi + 10, y));
-          if (c.wideClear(p.x, p.y, p.z, x, y, z, r)) {
-            tx = x;
-            ty = y;
-            tz = z;
-            rr = r;
-            found = true;
-          }
-        }
-        if (found) break;
-      }
-      if (found) break;
-    }
-    gd.tgt = found ? { x: tx, y: ty, z: tz, r: rr } : null;
-    const d = _gd;
-    if (found) d.set(tx - p.x, ty - p.y, tz - p.z);
-    else d.copy(v.vel); // (no way through in sight: straight on, the grace's to ease it out)
-    d.normalize();
-    if (d.z < 0.3) {
-      d.z = 0.3;
-      d.normalize();
-    }
-    const vl = v.vel.length();
-    if (vl > 1) {
-      const vd = _gv.copy(v.vel).divideScalar(vl);
-      const ang = vd.angleTo(d);
-      const rate = GUIDE_RATE * Math.max(1, speed / 150);
-      if (ang > 1e-4) {
-        const k = Math.min(1, (rate * dt) / ang);
-        _q.setFromUnitVectors(vd, _gp.copy(vd).lerp(d, k).normalize());
-        v.vel.applyQuaternion(_q);
-        v.q.premultiply(_q);
-      }
-    }
-    // (wings level, the nose along the path)
-    const fl = _gp.copy(v.vel).normalize();
-    _q2.setFromEuler(_e.set(Math.asin(Math.max(-0.8, Math.min(0.8, fl.y))), Math.atan2(-fl.x, -fl.z), 0, "YXZ"));
-    v.q.slerp(_q2, Math.min(1, dt * 4));
-    v.angVel?.multiplyScalar(Math.max(0, 1 - dt * 6));
-    this._levelAim(v, d);
-    this.stats.guided = (this.stats.guided || 0) + dt;
   }
 
   // Holds the jet at the start, engine running (loading, the countdown).
@@ -1111,7 +951,10 @@ export class CanyonRun {
         } else this._banner("Loading the canyon...", 0.3, "info");
         break;
       case "countdown": {
-        this._hold();
+        // (Round 24: back at a checkpoint, the player can line up the aim
+        // during the countdown: the jet turns to it from GO, by its own
+        // flight model)
+        this._hold(this._start, this._resume);
         // (back at a checkpoint: the ground there may still be coming in)
         if (this._resume && this.waitForGround && !this._readyAhead(this._start.pos.z, 4)) {
           this._banner("Loading the canyon...", 0.3, "info");
@@ -1150,14 +993,12 @@ export class CanyonRun {
         this.t += dt;
         if (this.clock !== null) this.clock += dt;
         if (this.shieldT > 0) this.shieldT -= dt;
-        // (Round 17) The respawn's autopilot; what a respawn would carry over
-        // (the throttle, the afterburner, the speed: the frame before a
-        // crash); how far the canyon ahead is in.
-        this._guideJet(dt, v);
+        // (Round 17) What a respawn would carry over (the throttle, the
+        // afterburner, the speed: the frame before a crash); how far the
+        // canyon ahead is in.
         this._carry = { throttle: v.throttle, ab: !!v.afterburner, speed: v.vel.length() };
         this._measureLead(v);
         if (this.lead.s < (this.stats.minLead ?? Infinity)) this.stats.minLead = this.lead.s;
-        if (this._guide?.on && !(this._bannerT > 0.05)) this._banner("AUTOPILOT · STEER TO TAKE OVER", 0.3, "info");
         this._record(dt);
         if (this._rockUnloaded(v)) break;
         this._checkRings(v);
@@ -2468,7 +2309,7 @@ export class CanyonRun {
   // (Tests: the run's state.)
   info() {
     const j = this.jet;
-    return { state: this.state, clock: this.clock, penalty: this.penalty, passed: this.passed, missed: this.missed, nextCheck: this.nextCheck, checks: this.checks.length, rings: this.rings.length, results: !!this._resultsShown, final: this.final ?? null, record: this.record, length: this.length, crashWhy: this.crashWhy ?? null, crashSeen: this.crashSeen ?? null, turrets: this.turrets.length, turretsAlive: this.turrets.filter((t) => t.alive).length, stats: this.stats, respawns: this.respawns, health: j?.alive ? j.health : 0, maxHealth: j?.maxHealth ?? 0, bots: this.bots ? { count: this.bots.count, alive: this.bots.list.filter((b) => b.alive).length, kills: this.bots.kills, spawned: this.bots.spawned, lost: this.bots.lost } : null, spec: { diff: this.spec.diff, biome: this.spec.biome, open: this.spec.open, space: !!this.spec.space }, space: this.spaceK ?? 0, ringsOn: this.ringsOn, aheadRows: this.aheadRows, farRows: this.farRows, far: this.far ? { ...this.far.stats } : null, lead: { ...this.lead }, guide: this._guide ? { t: this._guide.t, on: this._guide.on, steered: this._guide.steered } : null, timeOfDay: this.timeOfDay, preset: this.preset, respawnPose: this.respawnPose ?? null, throttle: j?.alive ? j.throttle : null, afterburner: j?.alive ? !!j.afterburner : null, speed: j?.alive ? j.vel.length() : null };
+    return { state: this.state, clock: this.clock, penalty: this.penalty, passed: this.passed, missed: this.missed, nextCheck: this.nextCheck, checks: this.checks.length, rings: this.rings.length, results: !!this._resultsShown, final: this.final ?? null, record: this.record, length: this.length, crashWhy: this.crashWhy ?? null, crashSeen: this.crashSeen ?? null, turrets: this.turrets.length, turretsAlive: this.turrets.filter((t) => t.alive).length, stats: this.stats, respawns: this.respawns, health: j?.alive ? j.health : 0, maxHealth: j?.maxHealth ?? 0, bots: this.bots ? { count: this.bots.count, alive: this.bots.list.filter((b) => b.alive).length, kills: this.bots.kills, spawned: this.bots.spawned, lost: this.bots.lost } : null, spec: { diff: this.spec.diff, biome: this.spec.biome, open: this.spec.open, space: !!this.spec.space }, space: this.spaceK ?? 0, ringsOn: this.ringsOn, aheadRows: this.aheadRows, farRows: this.farRows, far: this.far ? { ...this.far.stats } : null, lead: { ...this.lead }, timeOfDay: this.timeOfDay, preset: this.preset, respawnPose: this.respawnPose ?? null, throttle: j?.alive ? j.throttle : null, afterburner: j?.alive ? !!j.afterburner : null, speed: j?.alive ? j.vel.length() : null };
   }
 }
 

@@ -3251,3 +3251,54 @@ The owner: mobs attack you inside a tank; in the V gunner sight the shells don't
 - **Tests:** tools/r23-vehicles-tests.mjs (new, port 12600+, peer +50; `--node`, `--solo`, `--verbose`, `SHOTS=dir`). Updated on purpose: tools/unit-tests.mjs ("no heavy crate weapons early" is tier 0 now; a tier-1 crate gives the bazooka in 30-65% and never the air strike or sniper).
 - **Results:** r23-vehicles 15/15 over the runs (Node 4: shell speeds and reach, crate rates, airports, the patrol mix; browser 11: the sight 24 shots MBT/Tiger x AP/HE/SUPER at 40-800 blocks, worst 0.05 off the reticle; the range readout; SUPER 40 shots, highest 31 over the muzzle, 32/32 on the aim (median 0.3), the sky shots within 0.05 of the reticle's point; muzzle speeds; mobs 0 hits on a player in a tank, 31 on foot; an arrival on the glide slope, touchdown and go-around, a departure, crossings; the caps over 10 minutes; wingmen join at 10 s and hold their slots; the squads (A-10 runs, the AC-130 orbit 479-486 out at 165-177 up, about 100 shots), none crash; online: the guest's A-10 0 blocks off the host's path, 0.1-0.25 s behind; the online check once failed under load with the guest never connecting (passed on a rerun)). r10-weapons 6/6; r20-jet-weapons 11/11 (9/11 once under load: the nuke frame time and the online check's connection, as before); unit-tests 73/73 (72/73 under load: "terrain generation < 3 ms per chunk", the base fails the same under load); r22-planes 14/15 or 12/15: "stealth" is a pre-existing flake (the test's medium UFO is of a random size; over radius 8 its shots start round the hull, and the F-22's spread passes the F-35's: shown with the radii logged, it fails on the base too), "props spin" passed alone, the online check's guest connection times out under load (the base the same); r20-tanks 7/8 or 6/8: "ledges" fails on the base too (the battle tank half over the ledge), "never stuck" fails when the far end of the test's field has been unloaded before it starts (37-46 of its chunks missing: logged on the base as well as here; it passes alone on both); mp-tests 3/23 on this machine for both the base and this branch (the guests time out under load).
 - Left open: the wingmen screenshot does not frame the wingmen; a vehicle from another agent (the new car) could set `enclosed: true` if it should shelter its driver from mobs; the r20 "never stuck" check should wait for its field's chunks; the online suites need a quieter machine.
+
+## Round 24.C: cockpit glitches, the canyon's respawn without auto-adjust
+
+The owner: the cockpit view glitches, the parts usually not visible show; in canyon mode the plane is auto-adjusted after a respawn.
+- **Cockpit root causes:**
+  - The entity vertex shader placed vertices as `viewMatrix * (modelMatrix * pos)` in single precision. Thousands of blocks out (a canyon run reaches z 15000), that left millimetres of jitter. A hand's breadth from the eye, it showed as a shimmering hull and panel.
+  - Round 23's AlwaysDepth "punch" (a precise MeshBasicMaterial) fought the shell's own, imprecise depth, so they z-fought.
+  - The hull's pilot, helmet, seat, canopy frame and inner skin showed round the eye (a giant helmet in free look). On the big cabins (AC-130, Black Hawk, B-2) the world showed through the hull's culled back faces.
+- **Measured before** (worst share of the interior's pixels changing between two frames in steady flight, far/near): F-22 14.8%, F-14 19.9%, Apache 19.0%/12.6%, Black Hawk 7.2%/20.6%. **After:** 0% for all 12 aircraft and the UFO.
+- **Fixes:**
+  - **js/shaders.js** (5 lines, "(Round 24)"): `mvPosition = modelViewMatrix * localPos`, with the matrix made on the CPU in double precision.
+  - **js/cockpit.js:**
+    - Builds a closed cab round the eye: a floor, walls, sills, consoles, the back bulkhead, the coaming and glare shield, the panel, the stick or yoke, seats, the windscreen arch and posts, and the roof on covered cabs (new windscreens for the Apache and the Black Hawk).
+    - The exterior is clipped exactly to the cab's box: triangles are split plane by plane, keeping every attribute. Each mesh gets a cut copy, swapped in only while the cockpit view is on.
+    - Sprites, lights and glass inside the box are hidden. The cut materials are two-sided while the view is on.
+    - Moving parts are re-planned when they move. Walls are raised to where the cut crosses each face.
+    - The punch is gone. The interior draws with normal depth.
+    - The canopy glass is the exterior's own glass, seen BackSide at opacity 0.07, renderOrder 1. It is cut away within 0.26 m of the eye, so the near plane never slices it. The HUD tint is 2, its symbols 3.
+    - `COCKPIT_NEAR` 0.15 while a cockpit shows, back to 0.1 after.
+    - The panel's brightness is smoothed (no stepping with each block's light). The rotor disc fades to 0.35 inside.
+  - **js/vehicle-jet.js, js/vehicle-heli.js:** one line each, passing the camera to `showCockpit` for its near plane.
+- **Canyon root cause:** Round 17's `_guideJet` autopilot turned vel and q toward the safe line for 3 s after GO. The `_rescue` grace teleported the jet onto the line when it touched rock.
+- **Canyon fixes:**
+  - **js/canyon.js:** the autopilot, grace, rescue, level-aim, the AUTOPILOT banner, the `_crash` wrap and their constants are removed. No setting existed for them. The countdown keeps the aim, so the player lines up before GO.
+  - **js/dim-canyon.js `respawnPoint`:**
+    - Picks the heading down the canyon with the longest clear run, looking ×1, ×1.6 and ×2.4 ahead (the farther looks only within 35 degrees of the canyon's line).
+    - `want` is 2 s at speed (150–520).
+    - Prefers the safe line's centre.
+    - `AHEAD_PROBES` adds wingtip probes low and high.
+  - The respawn stays level, along the canyon, with the shield and the countdown. After GO, nothing but the jet's own flight moves it.
+  - Left as is: the Round 17 wall-scrape (`_graze`). It is visible (sparks, damage), inside the jet's own update, and only on contact.
+- **Tests:**
+  - **tools/r24-cockpit-tests.mjs** (new, ports 13400+, `SHOTS=dir`, `GAME_ROOT=dir`), 8 checks:
+    - sources;
+    - every course's respawn spots (503: centred, along the canyon, clear ahead);
+    - every aircraft's cockpit (nothing of the exterior in the cab, no look into the hull, nothing at the near plane, the panel ahead, the interior shown);
+    - stable frames (far and near the origin);
+    - the exterior and the near plane restored;
+    - a canyon respawn (pose, countdown, shield, 0 corrections from GO);
+    - no console errors.
+  - **tools/r17-canyon-tests.mjs:** the respawn check no longer calls the autopilot. It flies hands-off and asserts no instant crash and at most 3% early hits.
+- **Results:**
+  - r24-cockpit 8/8. Interior pixels changing frame to frame 0.000% (far and near) for every aircraft and the UFO. 0 corrections in 31 frames after GO.
+  - r23-cameras 8/8 (`--solo`): the nearest geometry is 0.27–0.60 m, near 0.15.
+  - r17-canyon 8/8: 13637 spots, 3 with under 100 blocks clear ahead. Of 1516 hands-off respawns, 30 end within 1 s (none under 0.2 s), 1165 after 1–3 s, and 321 are clear for the whole 3 s.
+  - r16-canyon 19/19; r17-jets 11/11; r22-planes 15/15; unit-tests 73/73; canyon-bot-probe ran clean.
+  - r15-canyon 10/11. Its "ring 2 flown past" fails the same way on the base (8fc42fb), so it predates this round.
+- **Left open:**
+  - The r15 rings check (it predates this round).
+  - The Apache's windscreen posts are a little heavy.
+  - The wall-scrape still turns the nose on contact. That is by design (Round 17).

@@ -1556,7 +1556,7 @@ export class Heli extends Vehicle {
       // (Round 23) The pilot's seat: the interior round the eye, the view where the mouse aims.
       cockpitEye(this, camera.position);
       camera.quaternion.setFromEuler(_e.set(this.lookPitch, this.lookYaw, 0, "YXZ"));
-      showCockpit(this, dt);
+      showCockpit(this, dt, camera); // (Round 24: and its near plane)
     } else {
       // Behind and above the helicopter, looking where the mouse aims (the
       // camera's pivot follows the airframe with a little lag).

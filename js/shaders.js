@@ -1727,7 +1727,12 @@ void main() {
     objectNormal = mat3(instanceMatrix) * objectNormal;
   #endif
   vec4 worldPosition = modelMatrix * localPos;
-  vec4 mvPosition = viewMatrix * worldPosition;
+  // (Round 24) Placed through modelViewMatrix (made on the CPU in double
+  // precision), not viewMatrix * worldPosition: thousands of blocks out (a
+  // canyon run) the world position's single precision left millimetres of
+  // jitter, which an aircraft's own cockpit, a hand's breadth from the eye,
+  // showed as a shimmer and the hull fighting the cab.
+  vec4 mvPosition = modelViewMatrix * localPos;
   gl_Position = projectionMatrix * mvPosition;
   vec3 transformedNormal = normalMatrix * objectNormal;
   #include <shadowmap_vertex>
