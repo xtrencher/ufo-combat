@@ -21,6 +21,7 @@ import { RATES } from "./config.js";
 import { HOST_PID } from "./session.js";
 import { layDown, standUp } from "../sleep.js";
 import { validSkin } from "../skin-list.js"; // (Round 23)
+import { seatedPose, unseat } from "../avatar-poses.js"; // (Round 24)
 
 export const PF = { ground: 1, sneak: 2, dead: 4, fly: 8, chute: 16, water: 32, sprint: 64, creative: 128, sleep: 256 };
 
@@ -144,9 +145,18 @@ export class RemotePlayer {
     const inVehicle = !!veh || !!this.vehicleNid;
     const light = g.world.lightAt(this.position.x, this.position.y + 1, this.position.z);
     if (this.avatar.skin !== this.skin) this.avatar.setSkin(this.skin); // (Round 23)
-    this.avatar.update(dt, this, light, { visible: !inVehicle && !this.dead, swing: this.swing, heldId: this.heldId, bowDraw: this.bowDraw, shots: this.shots });
+    // (Round 24) In a car's open seat (riderSeat: js/vehicle-car.js): seen sitting in it, under its roof.
+    let seat = null;
+    if (veh?.riderSeat && !this.dead) {
+      const row = this.sync.mp.seats?.rowOf(veh);
+      const k = row ? (row.p === this.pid ? 0 : row.r.indexOf(this.pid) + 1) : -1;
+      if (k >= 0) seat = veh.riderSeat(k);
+    }
+    this.avatar.update(dt, this, light, { visible: (!inVehicle || !!seat) && !this.dead, swing: this.swing, heldId: this.heldId, bowDraw: this.bowDraw, shots: this.shots });
+    if (seat) seatedPose(this.avatar, seat, (this._rideT = (this._rideT || 0) + dt));
+    else unseat(this.avatar);
     if (this.sleeping) layDown(this.avatar, this);
-    else if (this.avatar.root.rotation.x) standUp(this.avatar);
+    else if (!seat && this.avatar.root.rotation.x) standUp(this.avatar); // (Round 24: a seat keeps the car's pitch)
     // The parachute.
     if (this.parachute && !inVehicle && !this.dead) {
       if (!this.chute) this.chute = new Parachute(g.scene);

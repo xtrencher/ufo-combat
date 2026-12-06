@@ -503,7 +503,7 @@ export class HackSystem {
   // The body: its size on the third-person model, the jetpack's flame, the rainbow trail.
   _updateBody(dt) {
     const { player, avatar, effects, vehicles } = this.ctx;
-    if (avatar?.root) avatar.root.scale.setScalar(player.size || 1);
+    if (avatar?.root && !avatar.__seated) avatar.root.scale.setScalar(player.size || 1); // (Round 24: not in a car's seat, js/avatar-poses.js fittedSeat sizes it)
     if (!effects) return;
     const p = player.position;
     if (player.jetting) {

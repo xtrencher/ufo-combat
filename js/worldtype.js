@@ -48,7 +48,8 @@ export const GEN_ONE_WORLD = 2; // (Round 13: the vanilla terrain, with the site
 export const GEN_BIG_AIRPORTS = 3; // (Round 21: bigger airports, fewer of them: sites.js AIRPORT_SIZES_BIG)
 export const GEN_TERRAIN_V2 = 4; // (Round 22: the new mountains, terrain.js _baseInfoV2; both world types)
 export const GEN_TERRAIN_V3 = 5; // (Round 23: giant mountains, canyons and roads, terrain-v3.js / roads.js; both world types)
-export const TERRAIN_GEN = GEN_TERRAIN_V3; // a new world's
+export const GEN_WIDE_ROADS = 6; // (Round 24: generator 5 with its roads twice as wide, two lanes and shoulders: roads.js wide)
+export const TERRAIN_GEN = GEN_WIDE_ROADS; // a new world's
 
 let current = "missions";
 let set = false;
@@ -142,6 +143,7 @@ export function terrainOptions() {
   if (gen >= GEN_TERRAIN_V2) o.terrainV2 = true; // (Round 22: the new mountains, either type)
   if (gen >= GEN_TERRAIN_V3) o.terrainV3 = true; // (Round 23: giant mountains and canyons, either type)
   if (gen >= GEN_TERRAIN_V3 && current === "missions") o.roads = true; // (Round 23: the roads between the airports and villages)
+  if (gen >= GEN_WIDE_ROADS && current === "missions") o.wideRoads = true; // (Round 24: the same roads, twice as wide)
   return o;
 }
 

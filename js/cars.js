@@ -15,6 +15,8 @@ import { Radio, RADIO_TRACKS } from "./radio.js";
 import { CONTROLS } from "./menu.js";
 import { IS_SOLID, IS_LEAVES, IS_WET } from "./blocks.js";
 import { WORLD_HEIGHT } from "./constants.js";
+import { ASPHALT, ASPHALT_SLAB, ROAD_LINE, ROAD_LINE_SLAB } from "./content/roads.js"; // (Round 24)
+const ROAD_BLOCKS = new Set([ASPHALT, ASPHALT_SLAB, ROAD_LINE, ROAD_LINE_SLAB]);
 
 const MAX_PARKED = 6;
 const DESPAWN = 700;
@@ -151,23 +153,13 @@ export class CarSystem {
     if (roads?.nearest) {
       let r = null;
       try {
-        r = roads.nearest(x, z, 200); // (js/roads.js, generator 5: { x, z, heading, halfWidth, kind })
+        r = roads.nearest(x, z, 200); // (js/roads.js: { x, z, heading, halfWidth, core, kind })
       } catch {}
       if (r && r.kind && r.kind !== "road") r = null; // (not on a bridge or in a tunnel)
-      const rx = r?.x ?? r?.pos?.x ?? (Array.isArray(r) ? r[0] : undefined);
-      const rz = r?.z ?? r?.pos?.z ?? (Array.isArray(r) ? r[1] : undefined);
-      if (Number.isFinite(rx) && Number.isFinite(rz)) {
-        const key = `r:${Math.round(rx / 120)},${Math.round(rz / 120)}`;
+      if (r && Number.isFinite(r.x) && Number.isFinite(r.z) && Number.isFinite(r.heading)) {
+        const key = `r:${Math.round(r.x / 120)},${Math.round(r.z / 120)}`;
         if (this.keys.has(key)) return false;
-        const along = Number.isFinite(r.heading) ? r.heading : Number.isFinite(r.yaw) ? r.yaw : Number.isFinite(r.angle) ? r.angle : Number.isFinite(r.dir) ? r.dir : Array.isArray(r.dir) ? Math.atan2(-r.dir[0], -r.dir[1]) : null;
-        const side = Number.isFinite(r.halfWidth) ? r.halfWidth + 2.5 : Number.isFinite(r.width) ? r.width / 2 + 2.5 : 5;
-        if (along !== null) {
-          const nx = Math.cos(along);
-          const nz = -Math.sin(along);
-          const s = Math.random() < 0.5 ? 1 : -1;
-          return !!(this._park(rx + nx * side * s, rz + nz * side * s, along + (Math.random() < 0.5 ? 0 : Math.PI), key) || this._parkNear(rx, rz, 4, 10, key));
-        }
-        return !!this._parkNear(rx, rz, 4, 10, key);
+        return !!this._parkBeside(r, key);
       }
     }
     const cx = Math.floor(x / 300);
@@ -176,6 +168,57 @@ export class CarSystem {
     const h = (Math.imul(cx, 73856093) ^ Math.imul(cz, 19349663)) >>> 0;
     if (h % 3 !== 0 || this.keys.has(key)) return false;
     return !!this._parkNear(x, z, 0, 18, key);
+  }
+
+  // (Round 24) A car beside the road at r (roads.nearest's point): on the
+  // verge or a lay-by past it, parallel to the road, the whole car off the
+  // asphalt (never in a lane), on level solid ground, not on a bridge or in a
+  // tunnel: along the road a little either way, either side, nearest first.
+  _parkBeside(r, key) {
+    const roads = this.world.roads;
+    const half = r.halfWidth;
+    const fx = -Math.sin(r.heading);
+    const fz = -Math.cos(r.heading);
+    const sideSign = Math.random() < 0.5 ? 1 : -1;
+    for (const along of [0, 9, -9, 18, -18, 30, -30]) {
+      // (the road where the car would stand: its own heading there, on a bend too)
+      const b = along ? roads.nearest(r.x + fx * along, r.z + fz * along, half + 6) : r;
+      if (!b || b.kind !== "road" || !Number.isFinite(b.heading)) continue;
+      const hx = -Math.sin(b.heading);
+      const hz = -Math.cos(b.heading);
+      for (const sd of [sideSign, -sideSign]) {
+        for (const off of [1.45, 2.2, 3.3]) {
+          // (the car is 2 wide: its near side `off - 1` past the asphalt's edge)
+          const d = (half + off) * sd;
+          const x = b.x - hz * d;
+          const z = b.z + hx * d;
+          // (the nearest road from there is this one, that far: not a junction, not another road's verge)
+          const q = roads.nearest(x, z, half + 8);
+          if (!q || q.kind !== "road" || q.edge !== b.edge || Math.abs(q.dist - Math.abs(d)) > 0.4) continue;
+          const v = this._park(x, z, b.heading + (Math.random() < 0.5 ? 0 : Math.PI), key);
+          if (v) return v;
+        }
+      }
+    }
+    return null;
+  }
+
+  // (Round 24) Whether a car at (x, z) heading yaw stands clear of every
+  // road's asphalt (with a hand's width to spare): a parked car never blocks
+  // a lane, by a road, in a village or at an airport.
+  _offRoad(x, z, yaw) {
+    const roads = this.world.roads;
+    if (!roads?.nearest) return true;
+    const c = Math.cos(yaw);
+    const s = Math.sin(yaw);
+    for (const [lx, lz] of [[-1.05, -2.35], [1.05, -2.35], [-1.05, 2.35], [1.05, 2.35], [-1.05, 0], [1.05, 0], [0, 0]]) {
+      let q = null;
+      try {
+        q = roads.nearest(x + lx * c + lz * s, z - lx * s + lz * c, 14);
+      } catch {}
+      if (q && q.dist <= (q.halfWidth ?? 4.5) + 0.3) return false;
+    }
+    return true;
   }
 
   // A car somewhere r0-r1 from (cx, cz): the car, or null.
@@ -197,11 +240,13 @@ export class CarSystem {
     const w = this.world;
     const mid = groundTop(w, x, z);
     if (!mid) return null;
+    if (!this._offRoad(x, z, yaw)) return null; // (Round 24: never on a road's asphalt)
     const c = Math.cos(yaw);
     const s = Math.sin(yaw);
-    for (const [lx, lz] of [[-1.1, -2.4], [1.1, -2.4], [-1.1, 2.4], [1.1, 2.4], [0, -2.4], [0, 2.4], [-1.1, 0], [1.1, 0]]) {
+    for (const [lx, lz] of [[-1.1, -2.4], [1.1, -2.4], [-1.1, 2.4], [1.1, 2.4], [0, -2.4], [0, 2.4], [-1.1, 0], [1.1, 0], [-1.1, -1.2], [1.1, -1.2], [-1.1, 1.2], [1.1, 1.2], [0, 0]]) {
       const g = groundTop(w, x + lx * c + lz * s, z - lx * s + lz * c);
       if (!g || Math.abs(g.y - mid.y) > 0.6) return null;
+      if (ROAD_BLOCKS.has(g.id)) return null; // (Round 24: no wheel on a road's asphalt)
       // (Nothing solid over the body: a log, a wall, a roof.)
       for (let dy = 0; dy < 2; dy++) {
         const id = w.getBlock(Math.floor(x + lx * c + lz * s), Math.floor(g.y + dy), Math.floor(z - lx * s + lz * c));

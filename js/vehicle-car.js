@@ -72,6 +72,77 @@ const OUTLINE = [
   [-1.0, 1.35, "r"], [1.0, 1.35, "r"],
 ];
 const STEP_UP = 1.08; // the highest step the wheels climb
+// (Round 24) A wheel rides up (and down) a block's edge as up a short ramp
+// RAMP blocks long per block of height: the ground under it is the highest
+// of the ground round it less the way to it over RAMP (sampled at ENV), so
+// the height changes smoothly with the way along, never in one jump.
+// The body rides the mean of that over a stretch round each wheel (SPAN):
+// the springs soak up a step, a slab, a bump; the wheels follow them.
+const RAMP = 1.25;
+const REACH = 2.25; // (how far along the car either side of a wheel it looks)
+const SPAN = [-0.96, -0.64, -0.32, 0, 0.32, 0.64, 0.96]; // (the body's stretch round each wheel)
+const _segA = new Float32Array(24);
+const _segB = new Float32Array(24);
+const _segG = new Float32Array(24);
+// The ground at c along a wheel's axis: the highest stretch less the way to it over RAMP.
+function envAt(c, n) {
+  let best = -999;
+  for (let k = 0; k < n; k++) {
+    if (_segG[k] < -900) continue;
+    const d = c < _segA[k] ? _segA[k] - c : c > _segB[k] ? c - _segB[k] : 0;
+    if (d <= RAMP) best = Math.max(best, _segG[k] - d / RAMP);
+  }
+  return best;
+}
+const HOLD = 2.2; // (x gravity: how hard the springs pull it down over a small drop before it counts as flying)
+const LAUNCH_MEMORY = 0.12; // s: the climb both axles share, smoothed over this: it throws the car off a lip (a ramp, not a step)
+// (Round 24) The cabin under the roof, for the seated bodies (js/avatar-poses.js
+// seatedPose, companionSeat): the shell's top over the car (the lowest within
+// 2.5 cm across and 5 cm along of each point, measured off the model), by
+// the car's own |x| (0 to 0.95 every 0.05) and z (back: -0.7 to 1.3 every 0.1).
+const ROOF = [
+  [0.87, 0.87, 0.87, 0.87, 0.87, 0.86, 0.86, 0.85, 0.84, 0.83, 0.83, 0.81, 0.8, 0.79, 0.78, 0.77, 0.75, 0.67, 0.6, 0.6], // z -0.7
+  [0.92, 0.92, 0.92, 0.92, 0.91, 0.91, 0.9, 0.9, 0.89, 0.88, 0.87, 0.86, 0.85, 0.83, 0.81, 0.78, 0.75, 0.67, 0.6, 0.6], // z -0.6
+  [0.97, 0.97, 0.96, 0.96, 0.96, 0.95, 0.95, 0.94, 0.94, 0.93, 0.92, 0.9, 0.89, 0.88, 0.82, 0.78, 0.77, 0.88, 0.6, 0.6], // z -0.5
+  [1.01, 1.01, 1.01, 1.01, 1, 1, 1, 0.99, 0.98, 0.97, 0.96, 0.95, 0.94, 0.9, 0.81, 0.78, 0.75, 0.67, 0.6, 0.6], // z -0.4
+  [1.06, 1.06, 1.05, 1.05, 1.05, 1.05, 1.04, 1.03, 1.03, 1.02, 1, 0.99, 0.97, 0.9, 0.81, 0.78, 0.75, 0.67, 0.6, 0.6], // z -0.3
+  [1.11, 1.11, 1.11, 1.1, 1.1, 1.1, 1.1, 1.08, 1.07, 1.06, 1.05, 1.04, 0.98, 0.89, 0.81, 0.78, 0.74, 0.67, 0.6, 0.6], // z -0.2
+  [1.13, 1.13, 1.13, 1.13, 1.13, 1.13, 1.13, 1.12, 1.12, 1.11, 1.1, 1.06, 0.97, 0.89, 0.81, 0.78, 0.74, 0.67, 0.6, 0.6], // z -0.1
+  [1.14, 1.14, 1.14, 1.14, 1.14, 1.14, 1.15, 1.14, 1.13, 1.12, 1.11, 1.05, 0.97, 0.89, 0.81, 0.78, 0.73, 0.67, 0.6, 0.6], // z 0.0
+  [1.15, 1.15, 1.15, 1.15, 1.15, 1.16, 1.16, 1.16, 1.15, 1.14, 1.12, 1.04, 0.96, 0.88, 0.82, 0.78, 0.73, 0.67, 0.6, 0.6], // z 0.1
+  [1.15, 1.15, 1.15, 1.15, 1.15, 1.16, 1.16, 1.16, 1.15, 1.14, 1.11, 1.03, 0.95, 0.87, 0.82, 0.78, 0.73, 0.67, 0.6, 0.6], // z 0.2
+  [1.15, 1.15, 1.15, 1.15, 1.15, 1.16, 1.15, 1.15, 1.14, 1.13, 1.1, 1.01, 0.94, 0.87, 0.81, 0.78, 0.75, 0.68, 0.6, 0.6], // z 0.3
+  [1.14, 1.14, 1.14, 1.14, 1.14, 1.15, 1.15, 1.14, 1.13, 1.12, 1.08, 1, 0.93, 0.87, 0.81, 0.79, 0.75, 0.68, 0.6, 0.6], // z 0.4
+  [1.13, 1.13, 1.13, 1.13, 1.13, 1.13, 1.13, 1.12, 1.12, 1.11, 1.06, 0.99, 0.92, 0.86, 0.8, 0.79, 0.75, 0.71, 0.6, 0.6], // z 0.5
+  [1.11, 1.11, 1.11, 1.11, 1.12, 1.12, 1.11, 1.11, 1.1, 1.09, 1.04, 0.97, 0.91, 0.85, 0.81, 0.8, 0.75, 0.72, 0.6, 0.6], // z 0.6
+  [1.1, 1.1, 1.1, 1.1, 1.1, 1.09, 1.09, 1.08, 1.07, 1.07, 1.03, 0.95, 0.89, 0.84, 0.82, 0.82, 0.78, 0.73, 0.67, 0.6], // z 0.7
+  [1.1, 1.08, 1.08, 1.08, 1.07, 1.06, 1.06, 1.05, 1.05, 1.01, 1.01, 0.93, 0.88, 0.85, 0.84, 0.82, 0.8, 0.74, 0.68, 0.6], // z 0.8
+  [1.06, 1.06, 1.06, 1.05, 1.05, 1.05, 1.04, 1.04, 1.04, 0.99, 0.99, 0.92, 0.88, 0.86, 0.85, 0.85, 0.81, 0.75, 0.69, 0.6], // z 0.9
+  [1.05, 1.04, 1.04, 1.04, 1.03, 1.03, 1.02, 1.02, 1.02, 0.96, 0.96, 0.9, 0.88, 0.87, 0.87, 0.86, 0.83, 0.76, 0.6, 0.6], // z 1.0
+  [1.03, 1.02, 1.02, 1.02, 1.01, 1.01, 1, 1, 1, 0.93, 0.93, 0.9, 0.88, 0.88, 0.88, 0.87, 0.84, 0.77, 0.6, 0.6], // z 1.1
+  [1.01, 1.01, 1, 1, 0.99, 0.99, 0.98, 0.98, 0.98, 0.92, 0.92, 0.9, 0.9, 0.89, 0.89, 0.89, 0.85, 0.78, 0.6, 0.6], // z 1.2
+  [0.99, 0.99, 0.98, 0.98, 0.97, 0.97, 0.96, 0.96, 0.93, 0.93, 0.91, 0.91, 0.9, 0.9, 0.9, 0.9, 0.87, 0.78, 0.6, 0.6], // z 1.3
+];
+export function carRoofAt(x, z) {
+  const fx = Math.min(Math.abs(x), 0.949) / 0.05;
+  const fz = Math.max(0, Math.min(1.999, z + 0.7)) / 0.1;
+  const i = Math.floor(fx);
+  const j = Math.floor(fz);
+  const tx = fx - i;
+  const tz = fz - j;
+  const a = ROOF[j][i] + (ROOF[j][i + 1] - ROOF[j][i]) * tx;
+  const b = ROOF[j + 1][i] + (ROOF[j + 1][i + 1] - ROOF[j + 1][i]) * tx;
+  // (outside the table: under the nose, the tail: low)
+  return z < -0.7 || z > 1.3 ? Math.min(a + (b - a) * tz, 0.8) : a + (b - a) * tz;
+}
+// The seats for a body: the hips' point (low, in the seat's hollow, a little
+// forward: the back reclines), the recline (rad), the biggest scale.
+// (A little in from the doors: the glass slopes in over them, and that slope,
+// not the roof's height, is what a blocky head meets first.)
+const SEAT_FIT = [
+  { x: -0.28, y: 0.08, z: 0.05, recline: 0.5, scale: 0.92, margin: 0.015, roof: carRoofAt },
+  { x: 0.28, y: 0.08, z: 0.05, recline: 0.5, scale: 0.92, margin: 0.015, roof: carRoofAt },
+];
 const DRIVER = [-0.36, 0.1, 0.2]; // (where the player's body rides: seatPosition)
 const PASSENGER = [0.36, -0.2, 0.2]; // (the passenger's body: its eye 1.2 up, in the cabin)
 const EYE = [-0.36, 1.02, 0.3]; // the cockpit camera
@@ -96,6 +167,8 @@ const _bo = new THREE.Vector3();
 const _bd = new THREE.Vector3();
 const _sb = new THREE.Vector3();
 const _rs = new THREE.Vector3(); // (riderSeat)
+const _cm = new THREE.Matrix4(); // (companionSeat)
+const _cc = new THREE.Vector3();
 
 function clamp(v, a, b) {
   return v < a ? a : v > b ? b : v;
@@ -734,9 +807,57 @@ export class Car extends Vehicle {
   // passenger) in the world, and the way the car faces (the player's yaw).
   riderSeat(seat = 0) {
     if (seat > 1) return null;
-    // (low: a blocky body is tall for this car; its head stays under the roof)
-    const w = this.localToWorld([seat === 1 ? 0.36 : -0.36, 0.15, 0.22], _rs);
-    return { x: w.x, y: w.y, z: w.z, yaw: this.yaw };
+    // (Round 24) Low in the seat's hollow, leaning back, shrunk a little if a
+    // tall body or hat needs it (seat.fit: js/avatar-poses.js seatedPose),
+    // turned with the car's pitch and roll (q): its head under the roof.
+    const f = SEAT_FIT[seat];
+    const w = this.localToWorld([f.x, f.y, f.z], _rs);
+    return { x: w.x, y: w.y, z: w.z, yaw: this.yaw, q: this.q, fit: f };
+  }
+
+  // (Round 24, js/companion.js) The companion in a seat: where her root goes
+  // (the cushion: her hips are SEAT_HIP over it), the car's turn, how far
+  // she is shrunk so that every box of her model as it is posed now (the
+  // reclined "carSit": js/companion-model.js) is under the roof, and that pose.
+  companionSeat(seat = 1, model = null) {
+    if (seat < 1 || seat > 1) return null;
+    const f = SEAT_FIT[seat];
+    const HIP = 1.25 / 16;
+    let want = f.scale;
+    if (model?.root && model.meshes) {
+      model.root.updateMatrixWorld(true);
+      _cm.copy(model.root.matrixWorld).invert();
+      const c = [];
+      for (const m of model.meshes) {
+        // (her arms move with her gestures: a wave stays in the cabin's width anyway)
+        const a = m.visible && !/^(ua|fa)/.test(m.name || m.parent?.name || "") && m.geometry?.attributes?.position;
+        if (!a) continue;
+        for (let i = 0; i < a.count; i++) {
+          _cc.fromBufferAttribute(a, i).applyMatrix4(m.matrixWorld).applyMatrix4(_cm);
+          // (only what could reach the roof: her upper half)
+          if (_cc.y > 0.45) c.push(_cc.x, _cc.y, _cc.z);
+        }
+      }
+      const fits = (s) => {
+        for (let i = 0; i < c.length; i += 3) if (f.y - HIP * s + c[i + 1] * s > f.roof(f.x - c[i] * s, f.z - c[i + 2] * s) - f.margin) return false;
+        return true;
+      };
+      if (!fits(want)) {
+        let lo = 0.55;
+        let hi = want;
+        for (let k = 0; k < 7; k++) {
+          const mid = (lo + hi) / 2;
+          if (fits(mid)) lo = mid;
+          else hi = mid;
+        }
+        want = lo;
+      }
+    }
+    // (down at once, back up gently: a turn of her head never makes her flicker)
+    const st = (this._cSeat ||= { s: want });
+    st.s = want < st.s ? want : st.s + (want - st.s) * 0.05;
+    const pos = this.localToWorld([f.x, f.y - HIP * st.s, f.z], new THREE.Vector3());
+    return { pos, q: this.q.clone(), scale: st.s, pose: "carSit" };
   }
 
   forward(out = new THREE.Vector3()) {
@@ -747,7 +868,7 @@ export class Car extends Vehicle {
   // ground under it, z back) in the world, with its pitch and roll.
   localToWorld(p, out = new THREE.Vector3()) {
     _e.set(this.pitch, this.yaw, this.roll, "YXZ");
-    return out.set(p[0], p[1], p[2]).applyEuler(_e).add(this.pos);
+    return out.set(p[0], p[1], p[2]).applyEuler(_e).add(this.puppet ? this.pos : this.drawPos || this.pos); // (Round 24: the drawn body)
   }
 
   // ---------- For the companion ----------
@@ -837,8 +958,14 @@ export class Car extends Vehicle {
     return false;
   }
 
-  // The ground under each wheel (a wheel sees a step a little before it gets there).
-  _wheelGround(x, z, yaw, out) {
+  // The ground under each wheel. (Round 24) As a wheel rolls over a block's
+  // edge (a step, a half slab): the highest ground along the car round it
+  // less the way to it over RAMP, so the height runs up (and down) the edge
+  // as a short ramp instead of jumping a block at once (that jump was the
+  // jitter on the steps and the slabs, a snap of half a block in a frame).
+  // `smooth` (optional): each wheel's mean over SPAN, what the body rides.
+  // (Anything over a step above the axle is a wall, not ground: _blocked's.)
+  _wheelGround(x, z, yaw, out, smooth = null) {
     const f = -Math.sin(yaw);
     const fz = -Math.cos(yaw);
     let lid = 0;
@@ -847,11 +974,53 @@ export class Car extends Vehicle {
       this._at(lx, lz, x, z, yaw, _bd);
       const ref = i < 2 ? this.gF : this.gR;
       const from = ref + 1.6;
-      const a = this._ground(_bd.x + f * 0.28, _bd.z + fz * 0.28, from);
-      const ia = this._lastId;
-      const b = this._ground(_bd.x - f * 0.28, _bd.z - fz * 0.28, from);
-      out[i] = Math.max(a, b);
-      lid = ia;
+      const top = ref + STEP_UP + 0.05;
+      // the cells the car's axis through the wheel crosses (-REACH..REACH):
+      // each a stretch of the way at its ground's height
+      const x0 = _bd.x - f * REACH;
+      const z0 = _bd.z - fz * REACH;
+      let cx = Math.floor(x0);
+      let cz = Math.floor(z0);
+      const af = Math.abs(f);
+      const afz = Math.abs(fz);
+      const sx = f > 0 ? 1 : -1;
+      const sz = fz > 0 ? 1 : -1;
+      const tdx = af > 1e-9 ? 1 / af : Infinity;
+      const tdz = afz > 1e-9 ? 1 / afz : Infinity;
+      let tx = af > 1e-9 ? (f > 0 ? cx + 1 - x0 : x0 - cx) / af : Infinity;
+      let tz = afz > 1e-9 ? (fz > 0 ? cz + 1 - z0 : z0 - cz) / afz : Infinity;
+      let t = 0;
+      let n = 0;
+      while (t < 2 * REACH && n < _segG.length) {
+        const tn = Math.min(tx, tz, 2 * REACH);
+        const g = this._ground(cx + 0.5, cz + 0.5, from);
+        const mid = t <= REACH && tn >= REACH;
+        if (mid) lid = this._lastId;
+        _segA[n] = t - REACH;
+        _segB[n] = tn - REACH;
+        _segG[n++] = g > top && !mid ? -999 : g;
+        t = tn;
+        if (tx <= tz) {
+          cx += sx;
+          tx += tdx;
+        } else {
+          cz += sz;
+          tz += tdz;
+        }
+      }
+      out[i] = envAt(0, n);
+      if (smooth) {
+        let sum = 0;
+        let m = 0;
+        for (const c of SPAN) {
+          const e = envAt(c, n);
+          if (e > -900) {
+            sum += e;
+            m++;
+          }
+        }
+        smooth[i] = m ? sum / m : -999;
+      }
     }
     this._surface = lid;
     return out;
@@ -874,6 +1043,9 @@ export class Car extends Vehicle {
     }
     this.vy = 0;
     this.air = false;
+    this._gF0 = this._gR0 = undefined; // (Round 24: no climb carried over a placement)
+    this._climb = this._climbL = 0;
+    this.drawPos = null; // (the drawn body starts where it is)
     this._draw(0);
   }
 
@@ -998,7 +1170,7 @@ export class Car extends Vehicle {
     const yaw0 = this.yaw;
     const yaw1 = yaw0 + sim.r * h;
     if (Math.abs(sim.r) > 1e-4 && this._blocked(this.pos.x, this.pos.z, yaw1)) {
-      sim.r *= -0.2;
+      sim.r = 0; // (Round 24: it stops turning into the wall; the bounce back was a jolt in the heading)
     } else this.yaw = yaw1;
     // Moving: the velocity in the world, the walls in the way.
     const c = Math.cos(this.yaw);
@@ -1043,33 +1215,54 @@ export class Car extends Vehicle {
   // Up and down: a stiff spring toward the ground under the wheels; when the
   // ground falls away faster than gravity, the car flies.
   _vertical(h) {
-    const g = this._wheelGround(this.pos.x, this.pos.z, this.yaw, this.wheelG);
+    const S = this.wheelS || (this.wheelS = [0, 0, 0, 0]);
+    const g = this._wheelGround(this.pos.x, this.pos.z, this.yaw, this.wheelG, S);
     const pair = (a, b, was) => (a > -900 && b > -900 ? (a + b) / 2 : a > -900 ? a : b > -900 ? b : was - 5);
-    const gF = pair(g[0], g[1], this.gF);
-    const gR = pair(g[2], g[3], this.gR);
+    // (Round 24: the body on the springs: each axle on its wheels' smoothed ground)
+    const gF = pair(S[0], S[1], this.gF);
+    const gR = pair(S[2], S[3], this.gR);
     // (One wheel over a hole: it rests on the other three.)
-    const target = Math.max((gF + gR) / 2, Math.max(...g) - 0.55);
+    // (One wheel up on a block: the body rises toward it, eased in: a hard
+    // max here was a kink in the height, a jolt, on rough ground.)
+    const mean = (gF + gR) / 2;
+    const over = Math.max(S[0], S[1], S[2], S[3]) - 0.7 - mean;
+    const target = (this._target = mean + (over > 0.25 ? over : over > -0.25 ? ((over + 0.25) * (over + 0.25)) / 1 : 0));
+    void g;
     const grav = CAR_SPEC.gravity;
     const wasAir = this.air;
-    const gap = this.pos.y - target;
-    const w = 20;
-    let acc = w * w * -gap - 2 * 0.9 * w * this.vy;
-    if (gap > 0.04 || this.air) acc = Math.max(acc, -grav);
-    if (gap > 0.25 && acc <= -grav + 0.01) acc = -grav;
-    this.vy += acc * h;
-    // (Up a step: it climbs, but never launches off one.)
-    if (this.vy > 9 && gap > -0.3 && !this.air) this.vy = 9;
-    this.pos.y += this.vy * h;
-    if (this.pos.y < target) {
-      // Landed (or pushed up by the ground).
-      if (this.air && this.vy < -11) this._landHit(-this.vy);
-      if (this.vy < 0) this.vy = 0;
+    // (Round 24) On the ground the body rides the ground under its wheels
+    // (smooth now: _wheelGround) and keeps only the climb both axles share
+    // (a ramp's, a hill's: `climb`), never the kick of one axle up a step:
+    // that kick was the catapult. Where the ground falls away faster than
+    // the springs can follow (HOLD x gravity over a small drop) it flies,
+    // with that climb: off a ramp's lip, over a crest at speed.
+    const rF = this._gF0 === undefined ? 0 : (gF - this._gF0) / h;
+    const rR = this._gR0 === undefined ? 0 : (gR - this._gR0) / h;
+    this._gF0 = gF;
+    this._gR0 = gR;
+    const shared = wasAir ? 0 : Math.max(0, Math.min(rF, rR));
+    this._climbL = (this._climbL ?? 0) + (shared - (this._climbL ?? 0)) * Math.min(1, h / LAUNCH_MEMORY);
+    // (a gentle grade's crest, a slab's: the springs soak it up; a ramp's lip throws)
+    const slope = this._climbL / Math.max(2, Math.abs(this.sim.u));
+    const keep = clamp((slope - 0.12) / 0.18, 0, 1);
+    this._climb = this._climbL * keep * keep * (3 - 2 * keep);
+    const y0 = this.pos.y;
+    const gap0 = y0 - target;
+    // (a small drop: the springs pull it down hard; a real fall: gravity)
+    const pull = !wasAir && gap0 < STEP_UP ? grav * HOLD : grav;
+    const vy = this.vy > 0 && !wasAir ? Math.min(this.vy, this._climb) : this.vy;
+    const yFree = y0 + vy * h - 0.5 * pull * h * h;
+    if (yFree <= target) {
+      // On the ground (landed, or carried along it).
+      if (wasAir && this.vy < -11) this._landHit(-this.vy);
+      this.vy = wasAir ? 0 : (target - y0) / h;
       this.pos.y = target;
+      this.air = false;
+    } else {
+      this.vy = vy - pull * h;
+      this.pos.y = yFree;
+      this.air = yFree - target > 0.25 || (wasAir && yFree - target > 0.05);
     }
-    this.air = this.pos.y - target > 0.3 || (wasAir && this.pos.y - target > 0.05);
-    // (Off the end of a ramp or over a crest: it leaves along the slope it was
-    // climbing, not level: the ground's spring only follows, it never throws.)
-    if (this.air && !wasAir && this.sim.u > 5 && this.pitch > 0.03) this.vy = Math.max(this.vy, this.sim.u * Math.sin(this.pitch) * 0.95);
     if (!this.air) {
       this.gF = gF;
       this.gR = gR;
@@ -1257,7 +1450,8 @@ export class Car extends Vehicle {
     // The body: the ground's slope, the weight moving (a nose dive braking,
     // squat on the throttle, a lean in the corners).
     const pitchG = this.air ? this.pitch : Math.atan2(this.gF - this.gR, 2.6);
-    const rollG = this.air ? this.roll : Math.atan2((this.wheelG[1] + this.wheelG[3] - this.wheelG[0] - this.wheelG[2]) / 2, 1.58);
+    const wg = this.wheelS || this.wheelG; // (Round 24: the springs' ground)
+    const rollG = this.air ? this.roll : Math.atan2((wg[1] + wg[3] - wg[0] - wg[2]) / 2, 1.58);
     const k = Math.min(1, dt * 10);
     if (!this.air) {
       this.pitch += (pitchG - this.pitch) * Math.min(1, dt * 14);
@@ -1271,19 +1465,48 @@ export class Car extends Vehicle {
     const bodyRoll = clamp(sim.ay * 0.0035 * (sim.u >= 0 ? 1 : -1), -0.055, 0.055);
     this._bp = (this._bp ?? 0) + (bodyPitch - (this._bp ?? 0)) * k;
     this._br = (this._br ?? 0) + (bodyRoll - (this._br ?? 0)) * k;
-    this.root.position.copy(this.pos);
+    // (Round 24) The drawn body: its height follows the body's through a
+    // critically damped spring that keeps pace with its climb (no lag on a
+    // hill) and only rounds off the corners (the edge of a step, a landing),
+    // never more than 0.3 from it. Everything drawn on it (the seats, the
+    // cameras, localToWorld) goes with it.
+    const dp = this.drawPos || ((this._py = undefined), (this.drawPos = this.pos.clone()));
+    this._dvy ||= 0;
+    if (dt > 0 && this._py !== undefined) {
+      // (the climb fed forward, eased: a hill's kept, a landing's stop or a step's kick rounded)
+      this._rateF = (this._rateF ?? 0) + (clamp((this.pos.y - this._py) / dt, -40, 40) - (this._rateF ?? 0)) * Math.min(1, dt / 0.07);
+      const rate = this._rateF;
+      const W = 24;
+      const n = Math.max(1, Math.ceil(dt * W * 2.5));
+      const hs = dt / n;
+      for (let i = 0; i < n; i++) {
+        const a = W * W * (this.pos.y - dp.y) + 2 * W * (rate - this._dvy);
+        this._dvy += a * hs;
+        dp.y += this._dvy * hs;
+      }
+      dp.y = clamp(dp.y, this.pos.y - 0.25, this.pos.y + 0.3);
+    } else {
+      dp.y = this.pos.y;
+      this._dvy = this._rateF = 0;
+    }
+    this._py = this.pos.y;
+    dp.x = this.pos.x;
+    dp.z = this.pos.z;
+    this.root.position.copy(dp);
     this.root.rotation.set(this.pitch, this.yaw, this.roll, "YXZ");
     this.q.setFromEuler(this.root.rotation);
     const b = this.model.body;
     b.rotation.set(this._bp, 0, -this._br, "YXZ");
     b.position.y = -Math.abs(this._br) * 0.4;
     // The wheels: each to its own ground (within the suspension's travel).
-    const base = this.pos.y;
+    // (Round 24: measured from where the drawn body puts each wheel, so they
+    // touch the ground on a step's edge, a slab, rough ground.)
     for (let i = 0; i < 4; i++) {
-      const own = this.air ? -0.1 : clamp(this.wheelG[i] - (i < 2 ? this.gF : this.gR), -0.1, 0.1);
-      this.wheelDrop[i] += (own - this.wheelDrop[i]) * Math.min(1, dt * 18);
+      const [, lx, lz] = WHEELS[i];
+      const base = this.localToWorld([lx, 0, lz], _u).y + b.position.y - lz * this._bp - lx * this._br;
+      const own = this.air ? -0.1 : clamp(this.wheelG[i] - base, -0.16, 0.22);
+      this.wheelDrop[i] += (own - this.wheelDrop[i]) * Math.min(1, dt * 30);
     }
-    void base;
     const night = this.manager.night ?? 0;
     const brake = sim.braking > 0.1 && Math.abs(sim.u) > 0.3 ? 1 : sim.handbrake && this.occupied ? 0.6 : 0;
     const lights = (this.occupied || this.netOcc) && night > 0.35 ? 1 : 0;
@@ -1449,22 +1672,46 @@ export class Car extends Vehicle {
     }
     // Chase: behind, on the car's heading (lagging a little; in a slide
     // partly toward where it goes), the mouse's look on top.
+    // (Round 24) Smoothed: the slide's share of the heading eased in and out
+    // (it switched on and off with the speed and the wheels in the air: the
+    // camera's heading jumped in a drift), the pivot's height on a spring that
+    // keeps pace with a climb (a step, a slab, a landing no longer jolt it),
+    // the distance pulled in at once by a wall but let out slowly.
     const far = mode === "far chase";
-    let heading = this.yaw;
-    if (sp > 4 && !this.air) heading += clamp(sim.beta, -0.8, 0.8) * 0.45 * (sim.u > 0 ? 1 : 0);
+    const slideWant = sp > 4 && !this.air && sim.u > 0 ? clamp(sim.beta, -0.8, 0.8) * 0.45 : 0;
+    this._camSlide = (this._camSlide ?? 0) + (slideWant - (this._camSlide ?? 0)) * Math.min(1, dt * 3);
+    const heading = this.yaw + this._camSlide;
     const dy = wrapAngle(heading - this.camYawS);
     this.camYawS += dy * Math.min(1, dt * (far ? 3 : 4.5));
     const yaw = this.camYawS + this.look.yaw;
     const pitch = this.look.pitch - (far ? 0.12 : 0.04);
     const dist = (far ? 9.5 : 6.2) + clamp(sp / 83, 0, 1) * 1.2;
-    const pivot = _w.copy(this.pos);
-    pivot.y += far ? 1.9 : 1.45;
+    const body = this.drawPos || this.pos;
+    const py = body.y + (far ? 1.9 : 1.45);
+    if (this._camY === undefined || !(dt > 0) || Math.abs(this._camY - py) > 4) {
+      this._camY = py;
+      this._camVy = this._camR = 0;
+    } else {
+      this._camR = (this._camR ?? 0) + (clamp((body.y - (this._camB ?? body.y)) / dt, -40, 40) - (this._camR ?? 0)) * Math.min(1, dt / 0.18);
+      const rate = this._camR;
+      const W = 9;
+      const n = Math.max(1, Math.ceil(dt * W * 2.5));
+      for (let i = 0; i < n; i++) {
+        const a = W * W * (py - this._camY) + 2 * W * (rate - this._camVy);
+        this._camVy += (a * dt) / n;
+        this._camY += (this._camVy * dt) / n;
+      }
+      this._camY = clamp(this._camY, py - 0.8, py + 0.8);
+    }
+    this._camB = body.y;
+    const pivot = _w.set(body.x, this._camY, body.z);
     const cp = Math.cos(pitch);
     const back = _v.set(Math.sin(yaw) * cp, -Math.sin(pitch), Math.cos(yaw) * cp);
     let d = dist;
     const hit = mgr.world.raycast?.(pivot, back, dist + 0.4, { solidOnly: true });
     if (hit) d = Math.max(1.6, hit.distance - 0.4);
-    camera.position.copy(pivot).addScaledVector(back, d);
+    this._camD = this._camD === undefined || d < this._camD || !(dt > 0) ? d : this._camD + (d - this._camD) * Math.min(1, dt * 2.5);
+    camera.position.copy(pivot).addScaledVector(back, this._camD);
     const g = mgr.groundBelow(camera.position.x, camera.position.y + 1, camera.position.z);
     if (camera.position.y < g + 0.6) camera.position.y = g + 0.6;
     camera.quaternion.setFromEuler(_e.set(pitch, yaw, 0, "YXZ"));

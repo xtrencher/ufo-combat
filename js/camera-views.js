@@ -19,7 +19,7 @@ import { validSkin } from "./skin-list.js";
 import { tickCockpits } from "./cockpit.js";
 import { tickUfoCockpits } from "./ufo-cockpit.js";
 import { loadJSON, saveJSON } from "./storage.js";
-import { seatedPose } from "./avatar-poses.js";
+import { seatedPose, unseat } from "./avatar-poses.js";
 
 export const CAMERA_KEY = "KeyP";
 export const CAMERA_KEY_NAME = "P";
@@ -149,6 +149,7 @@ export function installCameraViews({ player, vehicles, avatar, settingsPanel, ge
     const seat = v && !/cockpit|sight|gunner|scope/.test(mode) ? v.riderSeat?.(vehicles.seat | 0) : null;
     avUpdate(dt, pl, light, seat ? { ...opts, visible: !pl.dead } : opts);
     if (seat && avatar.root.visible) seatedPose(avatar, seat, (rideT += dt));
+    else unseat(avatar); // (Round 24: upright and full size again)
   };
   const onEnter = vehicles.onEnter;
   vehicles.onEnter = (v) => {

@@ -900,6 +900,7 @@ export class Companion {
     root.position.copy(m.pos);
     if (act.pin?.q) root.quaternion.copy(act.pin.q);
     else root.rotation.set(0, m.yaw, 0);
+    root.scale.setScalar(act.pin?.scale || 1); // (Round 24: a little smaller in a car's seat only)
     if (act.hide !== undefined) root.visible = !act.hide;
     else root.visible = true;
     // Turning (hair lag).
@@ -1182,10 +1183,11 @@ export class Companion {
       this._exitVehicle(v);
       return { go: [0, 0], speed: 0 };
     }
-    const seat = this.seatWorld(v, r.seat, new THREE.Vector3());
+    const cs = v.companionSeat?.(r.seat, this.m.model); // (Round 24: a car's low seat, under its roof)
+    const seat = cs ? cs.pos : this.seatWorld(v, r.seat, new THREE.Vector3());
     const q = frameQuat(v, new THREE.Quaternion());
-    const up = _v.set(0, SIT_LIFT, 0).applyQuaternion(q);
-    seat.add(up);
+    if (cs) this.pose = cs.pose;
+    else seat.add(_v.set(0, SIT_LIFT, 0).applyQuaternion(q));
     const yaw = worldYaw(v, 0);
     const qq = q.clone().multiply(_qY);
     // Fast: whee, a hand up.
@@ -1199,7 +1201,7 @@ export class Companion {
     }
     // (Looking about: ahead, the driver now and then.)
     const ahead = _v2.set(0, 0, -20).applyQuaternion(q).add(seat).clone();
-    return { pin: { pos: seat, yaw, q: qq }, lookAt: ahead };
+    return { pin: { pos: seat, yaw, q: cs ? cs.q.multiply(_qY) : qq, scale: cs?.scale }, lookAt: ahead };
   }
 
   // Out of v beside it (on the ground), then after her player.
@@ -1550,10 +1552,12 @@ export class Companion {
     if (this.state === "ride" && st.n) {
       const v = this.mp.vehicles?.byNid?.(st.n);
       if (v && this.game.vehicles.vehicles.includes(v)) {
-        const seat = this.seatWorld(v, st.se || 1, new THREE.Vector3());
+        const cs = v.companionSeat?.(st.se || 1, this.m.model); // (Round 24)
+        const seat = cs ? cs.pos : this.seatWorld(v, st.se || 1, new THREE.Vector3());
         const q = frameQuat(v, new THREE.Quaternion());
-        seat.add(_v.set(0, SIT_LIFT, 0).applyQuaternion(q));
-        act = { pin: { pos: seat, yaw: worldYaw(v, 0), q: q.clone().multiply(_qY) } };
+        if (!cs) seat.add(_v.set(0, SIT_LIFT, 0).applyQuaternion(q));
+        else this.pose = cs.pose;
+        act = { pin: { pos: seat, yaw: worldYaw(v, 0), q: cs ? cs.q.multiply(_qY) : q.clone().multiply(_qY), scale: cs?.scale } };
         this._speed = 0;
       }
     } else if (this.state === "carried" && this.carrier) {
@@ -1587,6 +1591,7 @@ export class Companion {
     const model = m.model;
     const rig = model.rig;
     if (act.pin?.q) model.root.quaternion.copy(act.pin.q);
+    model.root.scale.setScalar(act.pin?.scale || 1); // (Round 24)
     model.root.visible = act.hide === undefined ? true : !act.hide;
     if (act.lookAt) {
       const fwd = _v.set(0, 0, 1).applyQuaternion(model.root.quaternion);

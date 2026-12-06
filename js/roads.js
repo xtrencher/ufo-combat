@@ -129,8 +129,22 @@ for (let dz = -2; dz <= 2; dz++) {
   }
 }
 
+// (Round 24) Generator 6's roads (wide): the same network, the asphalt twice
+// as wide (two lanes and a shoulder each side, solid edge lines between
+// them), the verges, the bridges' decks and the tunnels' bores to match.
+// Generator 5's widths stay exactly as they were.
+const WIDTHS = {
+  narrow: { half: ROAD_HALF, core: ROAD_CORE, pillar: 3.5, bore: [3.5, 5.5], boreH: [8, 7, 6], edge: 0 },
+  wide: { half: 9, core: 11, pillar: 7, bore: [6, 9.5], boreH: [9, 8, 7], edge: [6.9, 7.5] },
+};
+
 export class RoadNetwork {
-  constructor(terrain) {
+  constructor(terrain, { wide = false } = {}) {
+    const w = wide ? WIDTHS.wide : WIDTHS.narrow;
+    this.wide = wide;
+    this.half = w.half; // the asphalt either side of the centre line
+    this.core = w.core; // the levelled strip: the asphalt and a verge each side
+    this.W = w;
     this.terrain = terrain;
     this.sites = terrain.sites;
     this.villages = terrain.villages;
@@ -703,8 +717,8 @@ export class RoadNetwork {
     const q = this._near(wx, wz, INF);
     if (!q || q.kind !== 0) return h;
     const top = Math.floor(Math.round(q.y * 2) / 2);
-    if (q.d <= ROAD_CORE) return top;
-    const e = q.d - ROAD_CORE;
+    if (q.d <= this.core) return top;
+    const e = q.d - this.core;
     const lo = top - e * FILL_SLOPE;
     const hi = top + e * CUT_SLOPE;
     if (h < lo) return Math.round(lo);
@@ -714,21 +728,28 @@ export class RoadNetwork {
 
   // Whether a road (its levelled strip, a bridge) comes within `margin` of the column (trees keep off).
   covers(wx, wz, margin = 0) {
-    const q = this._near(wx, wz, Math.min(INF, ROAD_CORE + margin));
+    const q = this._near(wx, wz, Math.min(INF, this.core + margin));
     return !!q && q.kind !== 2;
   }
 
   // The block on top of a road's column (0: none), as placeInChunk puts it.
   _topBlock(q) {
-    const line = q.d <= 0.62 && Math.floor(q.s / 6) % 2 === 0;
+    const line = this._line(q);
     if (q.kind === 1) {
-      if (q.d <= ROAD_HALF) return line ? ROAD_LINE : ASPHALT;
-      if (q.d <= ROAD_CORE) return V.LIGHT_GRAY_CONCRETE;
+      if (q.d <= this.half) return line ? ROAD_LINE : ASPHALT;
+      if (q.d <= this.core) return V.LIGHT_GRAY_CONCRETE;
       return 0;
     }
-    if (q.d <= ROAD_HALF) return line ? ROAD_LINE : ASPHALT;
-    if (q.d <= ROAD_CORE) return V.COARSE_DIRT;
+    if (q.d <= this.half) return line ? ROAD_LINE : ASPHALT;
+    if (q.d <= this.core) return V.COARSE_DIRT;
     return 0;
+  }
+
+  // A line's block here: the dashed centre line, (generator 6) the solid edge lines.
+  _line(q) {
+    if (q.d <= 0.62) return Math.floor(q.s / 6) % 2 === 0;
+    const e = this.W.edge;
+    return !!e && q.d >= e[0] && q.d <= e[1];
   }
 
   // The far terrain's column on a road: { top, id } or null (a tunnel: the
@@ -739,7 +760,7 @@ export class RoadNetwork {
     // whose middle lies within half a cell of its line, so it stays one
     // unbroken strip; past 32-block cells it is not drawn)
     if (spread > 12) return null;
-    const reach = spread > 0 ? Math.max(ROAD_HALF, spread / 0.7) : ROAD_CORE;
+    const reach = spread > 0 ? Math.max(this.half, spread / 0.7) : this.core;
     const q = this._near(wx, wz, reach);
     if (!q || q.kind === 2) return null;
     if (this.sites.covers(wx, wz, 0)) return null;
@@ -752,7 +773,7 @@ export class RoadNetwork {
 
   // The top block a road puts on the column (0: none): the far terrain's surface.
   surfaceAt(wx, wz) {
-    const q = this._near(wx, wz, ROAD_CORE);
+    const q = this._near(wx, wz, this.core);
     if (!q || q.kind === 2 || this.sites.covers(wx, wz, 0)) return 0;
     return this._topBlock(q);
   }
@@ -769,11 +790,14 @@ export class RoadNetwork {
     if (!tile.any) return;
     const idx = (x, y, z) => (y * S + z) * S + x;
     const S2 = this.sites;
+    const HALF = this.half;
+    const CORE = this.core;
+    const W = this.W;
     for (let lz = 0; lz < S; lz++) {
       for (let lx = 0; lx < S; lx++) {
         const wx = bx + lx;
         const wz = bz + lz;
-        const q = this._near(wx, wz, ROAD_CORE + 1);
+        const q = this._near(wx, wz, CORE + 1);
         if (!q) continue;
         if (S2.covers(wx, wz, 0)) continue;
         const yq = Math.round(q.y * 2) / 2;
@@ -781,16 +805,16 @@ export class RoadNetwork {
         const slab = yq - h >= 0.5;
         const kind = q.kind;
         const d = q.d;
-        const line = d <= 0.62 && Math.floor(q.s / 6) % 2 === 0;
+        const line = this._line(q);
         if (kind === 0) {
-          if (d > ROAD_CORE) continue;
+          if (d > CORE) continue;
           // (where another road's strip set the ground, the ground's: no step)
           const hc = hAt(lx, lz);
           const own = hc === h;
           h = hc;
           if (h < 2 || h + 20 >= WORLD_HEIGHT) continue;
           this._fill(blocks, idx, lx, lz, h);
-          if (d <= ROAD_HALF) {
+          if (d <= HALF) {
             blocks[idx(lx, h, lz)] = line ? ROAD_LINE : ASPHALT;
             this._clear(blocks, idx, lx, lz, h + 1, h + 20);
             if (slab && own) blocks[idx(lx, h + 1, lz)] = line ? ROAD_LINE_SLAB : ASPHALT_SLAB;
@@ -801,42 +825,42 @@ export class RoadNetwork {
         } else if (kind === 1) {
           if (h < 3 || h + 8 >= WORLD_HEIGHT) continue;
           // A bridge: the deck (asphalt, a curb, a parapet), two layers of concrete under it, pillars.
-          if (d <= ROAD_CORE) {
-            blocks[idx(lx, h, lz)] = d <= ROAD_HALF ? (line ? ROAD_LINE : ASPHALT) : V.LIGHT_GRAY_CONCRETE;
+          if (d <= CORE) {
+            blocks[idx(lx, h, lz)] = d <= HALF ? (line ? ROAD_LINE : ASPHALT) : V.LIGHT_GRAY_CONCRETE;
             blocks[idx(lx, h - 1, lz)] = V.LIGHT_GRAY_CONCRETE;
-            blocks[idx(lx, h - 2, lz)] = d > ROAD_HALF - 1.5 || Math.floor(q.s / 4) % 2 === 0 ? V.LIGHT_GRAY_CONCRETE : this._keep(blocks[idx(lx, h - 2, lz)]);
+            blocks[idx(lx, h - 2, lz)] = d > HALF - 1.5 || Math.floor(q.s / 4) % 2 === 0 ? V.LIGHT_GRAY_CONCRETE : this._keep(blocks[idx(lx, h - 2, lz)]);
             this._clear(blocks, idx, lx, lz, h + 1, h + 7);
-            if (slab && d <= ROAD_HALF) blocks[idx(lx, h + 1, lz)] = line ? ROAD_LINE_SLAB : ASPHALT_SLAB;
-            if (d > ROAD_HALF + 1) blocks[idx(lx, h + 1, lz)] = V.STONE_BRICK_WALL;
+            if (slab && d <= HALF) blocks[idx(lx, h + 1, lz)] = line ? ROAD_LINE_SLAB : ASPHALT_SLAB;
+            if (d > HALF + 1) blocks[idx(lx, h + 1, lz)] = V.STONE_BRICK_WALL;
             // (pillars every 24 blocks, down to the ground or the sea's floor)
-            if (q.s % 24 < 3 && d <= 3.5) {
+            if (q.s % 24 < 3 && d <= W.pillar) {
               for (let y = h - 3; y >= 1; y--) {
                 const id = blocks[idx(lx, y, lz)];
                 if (id !== BLOCK.AIR && id !== BLOCK.WATER && id !== V.ICE && id !== BLOCK.SEAGRASS && id !== BLOCK.KELP && id !== BLOCK.TALL_GRASS) break;
                 blocks[idx(lx, y, lz)] = V.STONE_BRICKS;
               }
             }
-          } else if (d <= ROAD_CORE + 1) {
+          } else if (d <= CORE + 1) {
             continue;
           }
         } else {
-          if (d > ROAD_CORE || h < 3 || h + 10 >= WORLD_HEIGHT) continue;
+          if (d > CORE || h < 3 || h + 10 >= WORLD_HEIGHT) continue;
           // A tunnel: the road, its bore (a rounded ceiling), lined where it is in the rock, lamps.
           this._fill(blocks, idx, lx, lz, h);
-          blocks[idx(lx, h, lz)] = d <= ROAD_HALF ? (line ? ROAD_LINE : ASPHALT) : V.STONE_BRICKS;
-          const roof = d <= 3.5 ? h + 8 : d <= 5.5 ? h + 7 : h + 6;
+          blocks[idx(lx, h, lz)] = d <= HALF ? (line ? ROAD_LINE : ASPHALT) : V.STONE_BRICKS;
+          const roof = h + (d <= W.bore[0] ? W.boreH[0] : d <= W.bore[1] ? W.boreH[1] : W.boreH[2]);
           for (let y = h + 1; y < roof; y++) blocks[idx(lx, y, lz)] = BLOCK.AIR;
-          if (slab && d <= ROAD_HALF) blocks[idx(lx, h + 1, lz)] = line ? ROAD_LINE_SLAB : ASPHALT_SLAB;
+          if (slab && d <= HALF) blocks[idx(lx, h + 1, lz)] = line ? ROAD_LINE_SLAB : ASPHALT_SLAB;
           if (blocks[idx(lx, roof, lz)] !== BLOCK.AIR) blocks[idx(lx, roof, lz)] = d <= 0.62 && q.s % 16 < 1.5 ? TUNNEL_LAMP : V.STONE_BRICKS;
-          if (d > 5.5) for (let y = h + 1; y < roof; y++) if (blocks[idx(lx, y + 0, lz)] === BLOCK.AIR && d > 5.6) blocks[idx(lx, y, lz)] = BLOCK.AIR;
+          if (d > W.bore[1]) for (let y = h + 1; y < roof; y++) if (blocks[idx(lx, y + 0, lz)] === BLOCK.AIR && d > 5.6) blocks[idx(lx, y, lz)] = BLOCK.AIR;
         }
       }
     }
     // Tunnel walls: the rock beside the bore lined (the columns just outside it).
     for (let lz = 0; lz < S; lz++) {
       for (let lx = 0; lx < S; lx++) {
-        const q = this._near(bx + lx, bz + lz, ROAD_CORE + 1.5);
-        if (!q || q.kind !== 2 || q.d <= ROAD_CORE) continue;
+        const q = this._near(bx + lx, bz + lz, CORE + 1.5);
+        if (!q || q.kind !== 2 || q.d <= CORE) continue;
         const h = Math.floor(Math.round(q.y * 2) / 2);
         if (h < 3 || h + 8 >= WORLD_HEIGHT) continue;
         for (let y = h; y <= h + 6; y++) {
@@ -903,14 +927,15 @@ export class RoadNetwork {
       edge: r.id,
       s: q.s,
       kind: KIND_NAMES[q.kind],
-      halfWidth: ROAD_HALF,
-      onAsphalt: q.d <= ROAD_HALF,
+      halfWidth: this.half,
+      onAsphalt: q.d <= this.half,
+      core: this.core, // (Round 24: the levelled strip's half width: the asphalt and its verges)
     };
   }
 
   // The drivable surface's height at (x, z) on a road's asphalt (null off it or over a pad).
   surfaceY(x, z) {
-    const q = this._near(Math.floor(x), Math.floor(z), ROAD_HALF + 0.5);
+    const q = this._near(Math.floor(x), Math.floor(z), this.half + 0.5);
     if (!q) return null;
     const yq = Math.round(q.y * 2) / 2;
     return Math.floor(yq) + 1 + (yq % 1 ? 0.5 : 0);
